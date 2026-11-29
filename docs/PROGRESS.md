@@ -1,0 +1,86 @@
+# NBO Platform: progress summary
+
+Written 29 Nov 2026 to keep the state of the project after a long working session.
+For how releases work, see [ENVIRONMENTS.md](ENVIRONMENTS.md); for how the archive is
+organised, see [ARCHIVE_SECTIONS.md](ARCHIVE_SECTIONS.md).
+
+## Where things stand
+
+- **Production:** https://nbo-platform-production.up.railway.app, deploys from `master`
+  (commit `f06c1ce` when this was written).
+- **Dev:** https://nbo-platform-dev.up.railway.app, deploys from `dev`, has its own
+  database and an orange DEV banner. `dev` and `master` were identical when this was written.
+- **Railway:** project `fulfilling-cat`, environments `production` and `dev`, services
+  `nbo-platform` and `Postgres`. Deploys start from GitHub pushes; there is no manual step.
+- **Issues:** all 35 issues in the Issues panel are Done.
+- **Tests:** 183 pass (`uv run pytest`). GitHub runs them on every push to `dev` and `master`.
+- **Database migrations:** one head, `a9b0c1d2e3f4`. Check with `alembic heads` before releasing.
+
+## Working agreement
+
+- New work is pushed to `dev` and checked on the dev site first.
+- `master` only receives merges from `dev`, and only when the owner says "promote".
+  The one exception so far was a small, approved hotfix (the archive export), merged back
+  into `dev` straight afterwards.
+- Every bug fix, change or feature is recorded as an issue in the Issues panel and marked
+  Done when it ships (a data migration does this, matched by issue number and wording).
+- Production deploys, reads of the production database, and edits to the assistant's own
+  permission settings need explicit approval. Work on dev does not.
+
+## What was built, in order
+
+1. **Production recovery.** Fixed the 23 Oct outage (the Railway start command was missing
+   from the stored deployment), moved the database from SQLite to Postgres, made the
+   admin account persistent, and stopped Alembic switching off the app's logs.
+2. **Image storage.** Uploaded figures are stored in the database so they survive deploys.
+3. **Issues panel.** Staff report bugs, changes and features with a number, description,
+   reporter, type and status. Issues can be edited after submitting, take attachments
+   (images, PDF, text, Word, Excel; 5 files of 8 MB), and accept screenshots pasted from
+   the clipboard. The history of this work is recorded there.
+4. **Accounts and time.** Users have a first name and surname; sign-in accepts a username
+   or an email (not case sensitive). Times are stored in UTC and shown in each viewer's own
+   time zone. The owner account is `dayan.melisov@gmail.com`, username `admin`.
+5. **Branding and phones.** The НБО logo is in the header and used as the site icon. The top
+   menu collapses on phones, the creative page no longer overflows, the exam-submit dialog
+   no longer stays open, the site header stays pinned while scrolling, and pages have
+   side margins on phones.
+6. **Question editor.** Review and Save sit at the bottom; figures come before statements;
+   caption fields follow the language; the preview draws figures; Enter saves instead of
+   adding a statement; one sticky language switch controls text, figures, statements and
+   a per-language preview, and is remembered across saves.
+7. **Environments.** A separate dev environment, automatic tests on GitHub, a health check
+   that tests the database (`/healthz` returns 503 if it cannot), and automatic deploys
+   from `master` and `dev`.
+8. **IBO archive.**
+   - Copied from production into dev through an admin-only export
+     (`/admin/archive/export`) and an import (`/admin/archive/import`) that refuses to run on
+     production.
+   - Filed under eight common sections (Cell Biology, Genetics, Evolution, Animal and Plant
+     Anatomy and Physiology, Ecology, Ethology, Biosystematics): 579 questions, about 220
+     by printed name and 361 by reading each question
+     (`app/archive/section_groups.json`).
+   - Papers numbered 1 and 2 merged into A and B.
+   - Filters apply as soon as they change.
+
+## Open items and things to remember
+
+- **Admin password.** The production admin still has the original demo password, and there
+  is no change-password screen yet. This is the most important thing to fix next.
+- **Section review.** The content-based section choices are judgement calls (for example
+  the Genetics versus Evolution split, and immunology questions filed under Animal). They
+  need a look; corrections go in `section_groups.json`.
+- **Topics decision.** The question topics are still 7 combined ones (Genetics and Evolution
+  together). Whether they should split into the archive's 8 sections has not been decided.
+- **Figure upload** reloads the page, so unsaved text in the editor is lost.
+- **Manual GitHub setting.** Protect `master` (Settings, Branches) so a pull request and
+  passing tests are required.
+- **Manual Railway setting.** Turn on alerts for the Postgres services. The health check
+  only runs when a deployment starts, so it does not notice a database that fails later.
+- **Dev leftovers.** Dev contains test data: question #1 and an issue called "[test] checking
+  that pasted screenshots attach on dev".
+- **Archive sources.** The archive's source PDFs are not in the repository. A new environment
+  gets the archive only by importing an export from production (see ARCHIVE_SECTIONS.md and
+  ENVIRONMENTS.md).
+- **Access.** The dev admin login was given in the chat that produced this file; it is not
+  repeated here. The Railway API token is an environment variable of the assistant's session
+  and is not stored in the repository.
