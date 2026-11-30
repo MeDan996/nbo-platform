@@ -3,7 +3,10 @@
 {% block title %}{{ t('stats.title') }}{% endblock %}
 {% block content %}
 <div class="wrap page">
-  <h1>{{ t('stats.title') }}</h1>
+  <div class="row-between row-wrap" style="gap:12px">
+    <h1>{{ t('stats.title') }}</h1>
+    <a class="btn btn-sm btn-outline" href="/auth/password">{{ t('auth.password_change.title') }}</a>
+  </div>
 
   <div class="grid grid-4" style="margin:20px 0">
     {{ stat_tile(summary.rating, t('stats.rating'), none, tier_for(summary.rating)[1]) }}

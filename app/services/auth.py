@@ -54,7 +54,7 @@ def password_problems(raw: str) -> list[str]:
         problems.append("password_too_short")
     if raw.isdigit():
         problems.append("password_all_digits")
-    if raw.lower() in {"password", "12345678", "qwertyui", "biology1"}:
+    if raw.lower() in {"password", "12345678", "qwertyui", "biology1", "nbo-demo-2024"}:
         problems.append("password_too_common")
     return problems
 

@@ -19,6 +19,7 @@ from app.services.auth import (
     hash_password,
     issue_session,
     password_problems,
+    require_user,
     set_session_cookie,
     verify_password,
 )
@@ -212,6 +213,53 @@ def register(
     response = redirect(ctx, "/")
     set_session_cookie(response, issue_session(user, ctx.fingerprint))
     response.set_cookie("nbo_lang", user.locale, max_age=31536000, samesite="lax", path="/")
+    return response
+
+
+@router.get("/password", dependencies=[Depends(require_user)])
+def password_form(ctx: PageContext = Depends(get_context), changed: bool = False):
+    return templates.page(ctx, "auth/password.html", nav="", errors=[], changed=changed)
+
+
+@router.post("/password", dependencies=[Depends(require_user)])
+def change_password(
+    ctx: PageContext = Depends(get_context),
+    current_password: str = Form(...),
+    new_password: str = Form(...),
+    new_password_confirm: str = Form(...),
+):
+    user = ctx.user
+    errors: list[str] = []
+    if not verify_password(current_password, user.password_hash):
+        errors.append("auth.error.current_password_wrong")
+    else:
+        if new_password == current_password:
+            errors.append("auth.error.password_unchanged")
+        if new_password != new_password_confirm:
+            errors.append("auth.error.password_mismatch")
+        errors.extend(f"auth.error.{p}" for p in password_problems(new_password))
+
+    if errors:
+        return templates.page(
+            ctx, "auth/password.html", status_code=400, nav="", errors=errors, changed=False
+        )
+
+    user.password_hash = hash_password(new_password)
+    ctx.db.add(
+        AuditLog(
+            actor_id=user.id,
+            action="password_changed",
+            entity_type="user",
+            entity_id=user.id,
+            payload={},
+            ip_address=ctx.ip,
+        )
+    )
+
+    # Sessions are tied to the password hash, so the change signs out every one of
+    # them. Give this browser a fresh cookie so only the others stay signed out.
+    response = redirect(ctx, "/auth/password?changed=1")
+    set_session_cookie(response, issue_session(user, ctx.fingerprint))
     return response
 
 
