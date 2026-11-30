@@ -306,6 +306,22 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--blue); outline: none; box-shadow: 0 0 0 3px var(--blue-light);
 }
 input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--red); }
+
+/* Password field with a show/hide eye on the right (static/js/password-eye.js). */
+.password-box { position: relative; }
+.password-box > input { padding-right: 48px; }
+.password-box > input::-ms-reveal { display: none; }  /* Edge's own eye */
+.password-eye {
+  position: absolute; top: 0; bottom: 0; right: 0; width: 44px;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0; border: 0; border-radius: var(--radius);
+  background: none; color: var(--muted); cursor: pointer;
+}
+.password-eye:hover { color: var(--ink); }
+.password-eye:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.password-eye .eye-slash { display: none; }
+.password-eye[aria-pressed="true"] { color: var(--blue); }
+.password-eye[aria-pressed="true"] .eye-slash { display: inline; }
 input::placeholder, textarea::placeholder { color: var(--muted-2); }
 select { appearance: none; background-image:
   url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8'><path d='M1 1l5 5 5-5' stroke='%236b7280' stroke-width='2' fill='none' stroke-linecap='round'/></svg>");

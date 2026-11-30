@@ -94,7 +94,7 @@ def test_migration_marks_issues_28_31_33_done_and_records_layout_fixes(tmp_path)
                 "INSERT INTO issues (id, description, issue_type, status, created_at, updated_at) "
                 "VALUES (:i, :d, 'change', 'submitted', :n, :n)"),
                 {"i": number, "d": wording.get(number, f"filler {number}"), "n": now})
-    _alembic(url, "head")
+    _alembic(url, "a9b0c1d2e3f4")
     with engine.connect() as c:
         status = {i: s for i, s in c.execute(text("SELECT id, status FROM issues WHERE id <= 34"))}
         assert status[28] == status[31] == status[33] == "done"
