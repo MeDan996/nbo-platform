@@ -323,18 +323,19 @@
   <div class="card loc-pane" data-tabs-pane="lang" data-loc="{{ loc }}" style="margin-top:18px"
        {{ 'hidden' if loc != start_locale }}>
     <h2 style="font-size:18px">{{ t('creative.preview') }} ({{ loc | upper }})</h2>
-    {% set tr = question.tr(loc) %}
+    {% set tr = (question.translations | selectattr('locale', 'equalto', loc) | first) %}
     <div class="question-body" style="padding:0">{{ (tr.stem if tr else '') | md | safe }}</div>
     {{ question_figures(question.figures, loc, missing_figures) }}
     <div class="statements" style="padding:12px 0 0">
       {% for statement in question.statements %}
       <div class="statement">
         <div class="st-label">{{ statement.label }}</div>
-        <div class="st-text">{{ statement.text(loc) | md | safe }}</div>
+        {% set own = (statement.translations | selectattr('locale', 'equalto', loc) | first) %}
+        <div class="st-text">{{ (own.text if own else '') | md | safe }}</div>
         <span class="badge {{ 'badge-green' if statement.is_true else 'badge-red' }}">
           {{ t('survival.true') if statement.is_true else t('survival.false') }}</span>
-        {% if statement.explanation(loc) %}
-          <div class="explanation">{{ statement.explanation(loc) | md | safe }}</div>
+        {% if own and own.explanation %}
+          <div class="explanation">{{ own.explanation | md | safe }}</div>
         {% endif %}
       </div>
       {% endfor %}
@@ -345,9 +346,7 @@
   {# ---------------------------------------------------------------- actions #}
   <div class="row row-wrap" style="margin:22px 0 8px;justify-content:flex-end">
     {% if question.status in ('draft', 'changes_requested') %}
-      <form method="post" action="/creative/questions/{{ question.id }}/submit" class="inline-form">
-        <button class="btn btn-success" type="submit">{{ t('creative.submit_review') }}</button>
-      </form>
+      <a class="btn btn-success" href="/creative/questions/{{ question.id }}/submit">{{ t('creative.submit_review') }}</a>
     {% endif %}
     <button class="btn btn-primary" type="submit" form="question-form">{{ t('common.save') }}</button>
   </div>

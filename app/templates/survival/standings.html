@@ -38,7 +38,7 @@
           <tr {% if user and attempt.user_id == user.id %}style="background:var(--blue-light)"{% endif %}>
             <td><b>{{ attempt.rank or loop.index }}</b></td>
             <td>{{ user_chip(attempt.user, 'sm') }}</td>
-            <td class="text-small text-muted">{{ attempt.user.school.name if attempt.user.school else '—' }}</td>
+            <td class="text-small text-muted">{{ attempt.user.school_label or '—' }}</td>
             <td class="num"><b>{{ attempt.raw_score | points }}</b></td>
             <td class="num">{{ attempt.percent | round | int }}%</td>
             {% if exam.is_rated %}

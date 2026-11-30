@@ -148,6 +148,7 @@ STRINGS: dict[str, tuple[str, str, str]] = {
     "auth.password_confirm": ("Confirm password", "Подтвердите пароль", "Сырсөздү ырастаңыз"),
     "auth.show_password": ("Show password", "Показать пароль", "Сырсөздү көрсөтүү"),
     "auth.school": ("School", "Школа", "Мектеп"),
+    "auth.school_hint": ("Type your school", "Введите школу", "Мектебиңиз"),
     "auth.grade": ("Grade", "Класс", "Класс"),
     "auth.password_change.title": ("Change password", "Смена пароля", "Сырсөздү өзгөртүү"),
     "auth.password_change.submit": ("Change password", "Сменить пароль", "Сырсөздү өзгөртүү"),
@@ -397,6 +398,32 @@ STRINGS: dict[str, tuple[str, str, str]] = {
     "creative.submit_review": ("Submit for review", "Отправить на проверку", "Текшерүүгө жөнөтүү"),
     "creative.approve": ("Approve", "Одобрить", "Жактыруу"),
     "creative.request_changes": ("Request changes", "Вернуть на доработку", "Оңдоого кайтаруу"),
+    "creative.submit.title": (
+        "Which versions should be reviewed?",
+        "Какие версии отправить на проверку?",
+        "Кайсы версиялар текшерүүгө жөнөтүлсүн?",
+    ),
+    "creative.submit.hint": (
+        "Tick one or more languages. Students see only the versions you send.",
+        "Отметьте один или несколько языков. Ученики увидят только отправленные версии.",
+        "Бир же бир нече тилди белгилеңиз. Окуучулар жөнөтүлгөн версияларды гана көрөт.",
+    ),
+    "creative.submit.ready": ("Ready", "Готово", "Даяр"),
+    "creative.submit.pick_language": (
+        "Pick at least one language.",
+        "Выберите хотя бы один язык.",
+        "Кеминде бир тилди тандаңыз.",
+    ),
+    "creative.submit.fix_first": (
+        "Fix these before sending:",
+        "Исправьте перед отправкой:",
+        "Жөнөтүүдөн мурун оңдоңуз:",
+    ),
+    "creative.submit.can_still_send": (
+        "This is only a warning. You can still send the question.",
+        "Это только предупреждение. Вопрос всё равно можно отправить.",
+        "Бул эскертүү гана. Суроону баары бир жөнөтсө болот.",
+    ),
     "creative.review_comment": ("Comment for the author", "Комментарий автору", "Авторго комментарий"),
     "creative.source": ("Source", "Источник", "Булак"),
     "creative.guessing_warning": (

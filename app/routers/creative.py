@@ -536,55 +536,109 @@ def delete_figure(question_id: int, figure_id: int, ctx: PageContext = Depends(g
 # --------------------------------------------------------------------------- #
 # Review workflow
 # --------------------------------------------------------------------------- #
+def _submit_page(
+    ctx: PageContext,
+    question: Question,
+    selected: list[str] | None = None,
+    errors: list[str] | None = None,
+    status_code: int = 200,
+):
+    """Ask the author which language versions to send for review."""
+    missing = {loc: language_problems(question, loc) for loc in settings.locales}
+    ready = [loc for loc in settings.locales if not missing[loc]]
+    if selected is None:
+        # Keep the earlier choice when a question comes back for changes.
+        selected = [loc for loc in ready if loc in (question.review_locales or [])] or ready
+    blocking = question_problems(question)
+    return templates.page(
+        ctx,
+        "creative/submit.html",
+        status_code=status_code,
+        nav="creative",
+        question=question,
+        editor_locales=list(settings.locales),
+        missing=missing,
+        selected=selected,
+        blocking=blocking,
+        errors=errors or [],
+        warnings=question_warnings(question),
+        can_send=bool(ready) and not blocking,
+    )
+
+
+@router.get("/questions/{question_id}/submit")
+def choose_review_languages(question_id: int, ctx: PageContext = Depends(get_context)):
+    return _submit_page(ctx, _owned_question(ctx, question_id))
+
+
 @router.post("/questions/{question_id}/submit")
-def submit_for_review(question_id: int, ctx: PageContext = Depends(get_context)):
+def submit_for_review(
+    question_id: int,
+    ctx: PageContext = Depends(get_context),
+    languages: list[str] = Form([]),
+):
     question = _owned_question(ctx, question_id)
-    problems = validate_question(question)
-    if problems:
-        return templates.page(
-            ctx,
-            "creative/validation.html",
-            status_code=400,
-            nav="creative",
-            question=question,
-            problems=problems,
-        )
+    chosen = [loc for loc in settings.locales if loc in languages]
+    errors = [p for loc in chosen for p in language_problems(question, loc)]
+    if not chosen:
+        errors.append(ctx.t("creative.submit.pick_language"))
+    if errors or question_problems(question):
+        return _submit_page(ctx, question, selected=chosen, errors=errors, status_code=400)
+    question.review_locales = chosen
     question.status = QuestionStatus.IN_REVIEW
     ctx.db.flush()
     return redirect(ctx, f"/creative/questions/{question.id}")
 
 
+def _review_locales(question: Question) -> list[str]:
+    return question.review_locales or [settings.default_locale]
+
+
 def validate_question(question: Question) -> list[str]:
-    """Everything that must hold before a question can go in front of students."""
+    """Everything that must hold before a question can go in front of students,
+    in each language that was sent for review."""
+    problems = [p for loc in _review_locales(question) for p in language_problems(question, loc)]
+    return problems + question_problems(question)
+
+
+def language_problems(question: Question, locale: str) -> list[str]:
+    """What is still missing from one language version."""
     problems: list[str] = []
-    default_locale = settings.default_locale
-    by_locale = {tr.locale: tr for tr in question.translations}
+    tr = {t.locale: t for t in question.translations}.get(locale)
+    if tr is None or not (tr.stem or "").strip():
+        problems.append(f"Question text is empty in {locale}.")
+    if QuestionType(question.question_type) in (
+        QuestionType.TF_BLOCK, QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI
+    ):
+        for statement in question.statements:
+            st = {t.locale: t for t in statement.translations}.get(locale)
+            if st is None or not (st.text or "").strip():
+                problems.append(f"Statement {statement.label} has no text in {locale}.")
+    return problems
 
-    primary = by_locale.get(default_locale)
-    if primary is None or not (primary.stem or "").strip():
-        problems.append(f"Question text is empty in the primary language ({default_locale}).")
 
+def question_warnings(question: Question) -> list[str]:
+    """Things worth a second look that do not stop submission or approval."""
+    if QuestionType(question.question_type) is not QuestionType.TF_BLOCK:
+        return []
+    truths = sum(1 for s in question.statements if s.is_true)
+    if len(question.statements) > 2 and truths in (0, len(question.statements)):
+        return ["Every statement has the same answer, which makes the block guessable."]
+    return []
+
+
+def question_problems(question: Question) -> list[str]:
+    """Blocking problems that do not depend on the language."""
+    problems: list[str] = []
     qtype = QuestionType(question.question_type)
     if qtype in (QuestionType.TF_BLOCK, QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI):
         if len(question.statements) < 2:
             problems.append("At least two statements are required.")
-        for statement in question.statements:
-            tr = {t.locale: t for t in statement.translations}.get(default_locale)
-            if tr is None or not (tr.text or "").strip():
-                problems.append(
-                    f"Statement {statement.label} has no text in {default_locale}."
-                )
         if qtype is QuestionType.MCQ_SINGLE:
             correct = sum(1 for s in question.statements if s.is_true)
             if correct != 1:
                 problems.append(
                     f"A single-answer question needs exactly one correct option (found {correct})."
-                )
-        if qtype is QuestionType.TF_BLOCK:
-            truths = sum(1 for s in question.statements if s.is_true)
-            if truths in (0, len(question.statements)) and len(question.statements) > 2:
-                problems.append(
-                    "Every statement has the same answer, which makes the block guessable."
                 )
     elif qtype is QuestionType.NUMERIC:
         if not (question.answer_spec or {}).get("value"):
@@ -615,7 +669,14 @@ def review_queue(ctx: PageContext = Depends(get_context), user=Depends(require_r
             .order_by(Question.updated_at)
         )
     )
-    return templates.page(ctx, "creative/review.html", nav="creative", questions=questions)
+    return templates.page(
+        ctx,
+        "creative/review.html",
+        nav="creative",
+        questions=questions,
+        sent_locales={q.id: _review_locales(q) for q in questions},
+        warnings={q.id: question_warnings(q) for q in questions},
+    )
 
 
 @router.post("/questions/{question_id}/review")

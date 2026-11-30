@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ t('creative.submit_review') }}{% endblock %}
+{% block content %}
+<div class="wrap-narrow page" style="max-width:640px">
+  <div class="card">
+    <h1 style="font-size:22px">{{ t('creative.submit.title') }}</h1>
+    <p class="text-muted">{{ t('creative.submit.hint') }}</p>
+
+    {% if errors or blocking %}
+    <div class="flash flash-error" role="alert">
+      <b>{{ t('creative.submit.fix_first') }}</b>
+      <ul style="margin:6px 0 0">{% for problem in errors + blocking %}<li>{{ problem }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% if warnings %}
+    <div class="flash flash-warn">
+      {% for warning in warnings %}<div>{{ warning }}</div>{% endfor %}
+      <div class="text-small">{{ t('creative.submit.can_still_send') }}</div>
+    </div>
+    {% endif %}
+
+    <form method="post" action="/creative/questions/{{ question.id }}/submit">
+      {% for loc in editor_locales %}
+      <div class="field">
+        <label class="checkbox">
+          <input type="checkbox" name="languages" value="{{ loc }}"
+                 {{ 'checked' if loc in selected }} {{ 'disabled' if missing[loc] }}>
+          <span>
+            <b>{% for item in locales if item.code == loc %}{{ item.name }}{% endfor %}</b>
+            {% if missing[loc] %}
+              <span class="text-small text-muted" style="display:block">{{ missing[loc] | join(' ') }}</span>
+            {% else %}
+              <span class="badge badge-green">{{ t('creative.submit.ready') }}</span>
+            {% endif %}
+          </span>
+        </label>
+      </div>
+      {% endfor %}
+      <div class="row row-wrap" style="justify-content:flex-end">
+        <a class="btn btn-outline" href="/creative/questions/{{ question.id }}">{{ t('common.back') }}</a>
+        <button class="btn btn-success" type="submit" {{ 'disabled' if not can_send }}>{{ t('creative.submit_review') }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

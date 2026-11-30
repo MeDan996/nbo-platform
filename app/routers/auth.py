@@ -37,6 +37,20 @@ def _safe_next(target: str | None) -> str:
     return target
 
 
+def _squash(name: str) -> str:
+    return " ".join(name.split())
+
+
+def _find_school(db, typed: str) -> School | None:
+    """Match a typed name to a listed school, ignoring case and extra spaces.
+    Compared in Python because SQLite cannot lower-case Cyrillic."""
+    wanted = _squash(typed).casefold()
+    if not wanted:
+        return None
+    schools = db.scalars(select(School).order_by(School.id))
+    return next((s for s in schools if _squash(s.name).casefold() == wanted), None)
+
+
 @router.get("/login")
 def login_form(request: Request, ctx: PageContext = Depends(get_context), next: str = "/"):
     if ctx.user is not None:
@@ -118,7 +132,7 @@ def register(
     last_name: str = Form(...),
     password: str = Form(...),
     password_confirm: str = Form(...),
-    school_id: str = Form(""),
+    school: str = Form(""),
     grade: str = Form(""),
 ):
     db = ctx.db
@@ -126,6 +140,7 @@ def register(
     username = username.strip()
     first_name = first_name.strip()[:100]
     last_name = last_name.strip()[:100]
+    school = _squash(school)[:200]
     errors: list[str] = []
 
     if not first_name or not last_name:
@@ -155,11 +170,12 @@ def register(
                 "username": username,
                 "first_name": first_name,
                 "last_name": last_name,
-                "school_id": school_id,
+                "school": school,
                 "grade": grade,
             },
         )
 
+    known_school = _find_school(db, school)
     user = User(
         email=email,
         username=username,
@@ -169,7 +185,8 @@ def register(
         password_hash=hash_password(password),
         role=Role.PARTICIPANT,
         locale=normalise(ctx.locale),
-        school_id=int(school_id) if school_id.isdigit() else None,
+        school_id=known_school.id if known_school else None,
+        school_name=None if known_school else (school or None),
         grade=int(grade) if grade.isdigit() else None,
         registration_ip=ctx.ip,
         registration_fingerprint=ctx.fingerprint,
