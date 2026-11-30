@@ -80,6 +80,7 @@
   "auth.register.title": "Аккаунт түзүңүз",
   "auth.registration_flagged": "Катталууңуз текшерүү үчүн белгиленди.",
   "auth.school": "Мектеп",
+  "auth.show_password": "Сырсөздү көрсөтүү",
   "auth.submit_login": "Кирүү",
   "auth.submit_register": "Аккаунт түзүү",
   "auth.username": "Колдонуучу аты",

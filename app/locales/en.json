@@ -80,6 +80,7 @@
   "auth.register.title": "Create your account",
   "auth.registration_flagged": "Your registration was recorded for review.",
   "auth.school": "School",
+  "auth.show_password": "Show password",
   "auth.submit_login": "Log in",
   "auth.submit_register": "Create account",
   "auth.username": "Username",

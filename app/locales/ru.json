@@ -80,6 +80,7 @@
   "auth.register.title": "Создайте аккаунт",
   "auth.registration_flagged": "Ваша регистрация отмечена для проверки.",
   "auth.school": "Школа",
+  "auth.show_password": "Показать пароль",
   "auth.submit_login": "Войти",
   "auth.submit_register": "Создать аккаунт",
   "auth.username": "Имя пользователя",

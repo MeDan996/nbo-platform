@@ -146,6 +146,7 @@ STRINGS: dict[str, tuple[str, str, str]] = {
     "auth.full_name": ("Full name", "Полное имя", "Толук аты-жөнү"),
     "auth.password": ("Password", "Пароль", "Сырсөз"),
     "auth.password_confirm": ("Confirm password", "Подтвердите пароль", "Сырсөздү ырастаңыз"),
+    "auth.show_password": ("Show password", "Показать пароль", "Сырсөздү көрсөтүү"),
     "auth.school": ("School", "Школа", "Мектеп"),
     "auth.grade": ("Grade", "Класс", "Класс"),
     "auth.password_change.title": ("Change password", "Смена пароля", "Сырсөздү өзгөртүү"),

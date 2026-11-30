@@ -90,3 +90,11 @@ def test_rejected_changes_leave_the_password_alone(client, db, fields, message):
     assert message in response.text
     db.refresh(user)
     assert user.password_hash == before
+
+
+@pytest.mark.parametrize("path", ["/auth/login", "/auth/register"])
+def test_pages_with_password_fields_load_the_eye_button(client, path):
+    page = client.get(path + "?lang=en")
+    assert "static/js/password-eye.js" in page.text
+    assert 'data-label="Show password"' in page.text
+    assert client.get("/static/js/password-eye.js").status_code == 200
