@@ -8,6 +8,7 @@ general-purpose Markdown library would need careful configuration to avoid.
 The supported set is chosen for biology writing rather than for general prose:
 
     **bold**  *italic*  `code`
+    <u>underline</u>  ~~strikethrough~~
     ~sub~     ^sup^          -> H~2~O, Ca^2+^, 3'->5'
     ### heading
     - bullets / 1. numbered lists
@@ -20,10 +21,14 @@ from __future__ import annotations
 import html
 import re
 
+_BOLD_ITALIC = re.compile(r"\*\*\*(?!\s)(.+?)(?<!\s)\*\*\*", re.S)
 _BOLD = re.compile(r"\*\*(.+?)\*\*", re.S)
 _ITALIC = re.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", re.S)
 _UNDER_ITALIC = re.compile(r"(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w_])", re.S)
 _CODE = re.compile(r"`([^`]+?)`")
+# Matched after escaping, so only this exact tag pair comes back as markup.
+_UNDERLINE = re.compile(r"&lt;u&gt;(.+?)&lt;/u&gt;", re.S)
+_STRIKE = re.compile(r"(?<!~)~~(?!\s)(.+?)(?<!\s)~~(?!~)", re.S)
 _SUB = re.compile(r"~(?!\s)([^~]{1,40}?)(?<!\s)~")
 _SUP = re.compile(r"\^(?!\s)([^\^]{1,40}?)(?<!\s)\^")
 _IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
@@ -51,9 +56,12 @@ def _inline(text: str) -> str:
     text = _IMAGE.sub(image, text)
     text = _LINK.sub(link, text)
     text = _CODE.sub(r"<code>\1</code>", text)
+    text = _BOLD_ITALIC.sub(r"<strong><em>\1</em></strong>", text)
     text = _BOLD.sub(r"<strong>\1</strong>", text)
     text = _ITALIC.sub(r"<em>\1</em>", text)
     text = _UNDER_ITALIC.sub(r"<em>\1</em>", text)
+    text = _UNDERLINE.sub(r"<u>\1</u>", text)
+    text = _STRIKE.sub(r"<s>\1</s>", text)  # before subscript, which uses one ~
     text = _SUB.sub(r"<sub>\1</sub>", text)
     text = _SUP.sub(r"<sup>\1</sup>", text)
     return text
@@ -161,7 +169,8 @@ def plain(source: str | None, limit: int = 160) -> str:
     """A short, tag-free excerpt for list views and search results."""
     if not source:
         return ""
-    text = re.sub(r"[#*`~^|_>\[\]]", "", str(source))
+    text = re.sub(r"</?u>", "", str(source))
+    text = re.sub(r"[#*`~^|_>\[\]]", "", text)
     text = re.sub(r"!\(.*?\)|\(.*?\)", "", text)
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"

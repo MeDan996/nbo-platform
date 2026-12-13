@@ -5,7 +5,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     # Names a non-production deployment (for example "dev"). When set, every page
     # shows a banner saying so and asks search engines not to index it.
     env_label: str = ""
+    # The Azure OpenAI deployment that features such as the editor's translate
+    # button call. Unless all three are set, those features are switched off.
+    azure_openai_api_key: str = Field("", validation_alias="AZURE_OPENAI_API_KEY")
+    azure_openai_endpoint: str = Field("", validation_alias="AZURE_OPENAI_ENDPOINT")
+    azure_openai_deployment: str = Field("", validation_alias="AZURE_OPENAI_DEPLOYMENT")
 
     @model_validator(mode="before")
     @classmethod
