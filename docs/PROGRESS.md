@@ -20,15 +20,18 @@ issue, test and migration figures are out of date.
   owner chose Azure OpenAI over Claude on 13 Dec.
 - The button is off unless `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` (ends in
   `/openai/v1`) and `AZURE_OPENAI_DEPLOYMENT` are set on the Railway service. Dev has
-  them and a real translation worked there. **Production did not have them when it was
-  promoted**, so the button is off there until they are added and deployed.
-- Issue 44 (edit a figure's picture with a model) is on `dev` only and **not marked
-  Done**. A figure can have its own picture per language
+  them and a real translation worked there. Production got them after it was promoted
+  and was redeployed; nobody has confirmed the button there yet.
+- Issue 44 (edit a figure's picture with a model) is done on `dev`, **not yet in
+  production**. A figure can have its own picture per language
   (`figure_translations.path`); replaced pictures stay in `media_files`. It needs
   `AZURE_IMAGE_ENDPOINT` and `AZURE_IMAGE_DEPLOYMENT`, plus `AZURE_IMAGE_API_KEY` or a
-  service principal. It has only been tested against a stand-in: check on the real
-  model that it supports editing and keeps a wide figure's proportions.
-- 257 tests pass. One migration head: `a5b6c7d8e9f0`.
+  service principal. Dev has them; production does not, so add them when promoting.
+  On the real model a wide figure kept its proportions and data points. It translates
+  badly on its own, so the text model reads and translates the labels first
+  (`app/services/figure_edit.py`). The result is a redrawn picture, larger than the
+  original: authors should compare it before keeping it.
+- 259 tests pass. One migration head: `b6c7d8e9f0a1`.
 
 **Working on the next issues**
 
