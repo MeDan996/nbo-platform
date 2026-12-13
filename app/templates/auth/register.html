@@ -44,19 +44,24 @@
       </div>
       <div class="grid grid-2" style="gap:14px">
         <div class="field">
-          <label for="school_id">{{ t('auth.school') }}</label>
-          <select id="school_id" name="school_id">
-            <option value="">{{ t('common.none') }}</option>
+          <label for="school">{{ t('auth.school') }}</label>
+          <input id="school" name="school" type="text" list="school-list" maxlength="200"
+                 autocomplete="off" placeholder="{{ t('auth.school_hint') }}"
+                 value="{{ values.get('school', '') }}">
+          <datalist id="school-list">
             {% for school in schools %}
-              <option value="{{ school.id }}"
-                {{ 'selected' if values.get('school_id') == school.id | string }}>{{ school.name }}</option>
+              <option value="{{ school.name }}"></option>
             {% endfor %}
-          </select>
+          </datalist>
         </div>
         <div class="field">
           <label for="grade">{{ t('auth.grade') }}</label>
-          <input id="grade" name="grade" type="number" min="1" max="12"
-                 value="{{ values.get('grade', '') }}">
+          {% set chosen_grade = values.get('grade') or '9' %}
+          <select id="grade" name="grade">
+            {% for number in range(1, 13) %}
+              <option value="{{ number }}" {{ 'selected' if chosen_grade == number | string }}>{{ number }}</option>
+            {% endfor %}
+          </select>
         </div>
       </div>
       <button class="btn btn-primary btn-block btn-lg" type="submit">{{ t('auth.submit_register') }}</button>

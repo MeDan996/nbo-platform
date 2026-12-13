@@ -5,7 +5,6 @@
 <div class="wrap page">
   <h1>{{ t('nav.review_queue') }}</h1>
   {% for question in questions %}
-  {% set tr = question.tr(locale) %}
   <div class="card" style="margin-bottom:16px">
     <div class="row-between row-wrap">
       <div class="grow">
@@ -18,18 +17,27 @@
       </div>
       <a class="btn btn-sm btn-outline" href="/creative/questions/{{ question.id }}">{{ t('common.edit') }}</a>
     </div>
-    <div style="margin:12px 0">{{ (tr.stem if tr else '') | md | safe }}</div>
+    {% for warning in warnings[question.id] %}
+      <div class="flash flash-warn" style="margin:12px 0 0">{{ warning }}</div>
+    {% endfor %}
+    {# Every language version the author sent, exactly as written. #}
+    {% for loc in sent_locales[question.id] %}
+    {% set tr = (question.translations | selectattr('locale', 'equalto', loc) | first) %}
+    <div style="margin:14px 0 0"><span class="badge badge-blue">{{ loc | upper }}</span></div>
+    <div style="margin:10px 0">{{ (tr.stem if tr else '') | md | safe }}</div>
     <div class="statements" style="padding:0">
       {% for statement in question.statements %}
+      {% set own = (statement.translations | selectattr('locale', 'equalto', loc) | first) %}
       <div class="statement">
         <div class="st-label">{{ statement.label }}</div>
-        <div class="st-text">{{ statement.text(locale) | md | safe }}</div>
+        <div class="st-text">{{ (own.text if own else '') | md | safe }}</div>
         <span class="badge {{ 'badge-green' if statement.is_true else 'badge-red' }}">
           {{ t('survival.true') if statement.is_true else t('survival.false') }}
         </span>
       </div>
       {% endfor %}
     </div>
+    {% endfor %}
     <form method="post" action="/creative/questions/{{ question.id }}/review"
           class="row row-wrap" style="margin-top:14px;align-items:flex-end">
       <div class="field grow" style="margin:0;min-width:220px">

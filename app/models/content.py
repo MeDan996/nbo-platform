@@ -22,6 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.config import settings
 from app.db import Base, EnumType
 from app.models.enums import Difficulty, QuestionStatus, QuestionType, ReviewDecision
 
@@ -105,6 +106,10 @@ class Question(Base):
         index=True,
     )
 
+    # The language versions the author sent for review, for example ["en"].
+    # Empty on questions submitted before authors could choose.
+    review_locales: Mapped[list | None] = mapped_column(JSON)
+
     max_points: Mapped[float] = mapped_column(Float, default=1.0)
     # Overrides the default IBO partial-credit curve for this question.
     # Shape: {"4": [0, 0, 0.2, 0.6, 1.0]} keyed by statement count.
@@ -140,10 +145,37 @@ class Question(Base):
         back_populates="question", cascade="all, delete-orphan", order_by="QuestionReview.id"
     )
 
+    def display_locale(self, locale: str, fallback: str = "en") -> str | None:
+        """Which language version to show someone who asks for `locale`.
+
+        Every question has a row for each language, written or not, so picking
+        by row alone can show a blank question. A written version wins over a
+        blank one, and once a question has been sent for review only the
+        versions the author chose are used.
+        """
+        stems = {t.locale for t in self.translations if (t.stem or "").strip()}
+        editing = self.status in (None, QuestionStatus.DRAFT, QuestionStatus.CHANGES_REQUESTED)
+        if self.review_locales and not editing:
+            stems &= set(self.review_locales)
+        complete = {
+            loc for loc in stems
+            if all(
+                any(t.locale == loc and (t.text or "").strip() for t in s.translations)
+                for s in self.statements
+            )
+        }
+        order = [locale, fallback, settings.default_locale, *settings.locales]
+        for candidates in (complete, stems):
+            for candidate in order:
+                if candidate in candidates:
+                    return candidate
+        return None
+
     def tr(self, locale: str, fallback: str = "en") -> "QuestionTranslation | None":
         by_locale = {t.locale: t for t in self.translations}
         return (
-            by_locale.get(locale)
+            by_locale.get(self.display_locale(locale, fallback))
+            or by_locale.get(locale)
             or by_locale.get(fallback)
             or (self.translations[0] if self.translations else None)
         )
@@ -202,6 +234,10 @@ class Statement(Base):
 
     def tr(self, locale: str, fallback: str = "en") -> "StatementTranslation | None":
         by_locale = {t.locale: t for t in self.translations}
+        # Same language as the question text, unless this statement lacks it.
+        shown = self.question.display_locale(locale, fallback) if self.question else None
+        if shown in by_locale and (by_locale[shown].text or "").strip():
+            return by_locale[shown]
         return (
             by_locale.get(locale)
             or by_locale.get(fallback)

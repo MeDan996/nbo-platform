@@ -21,7 +21,7 @@
             <td>{{ user_chip(row, 'sm') }}
               {% if row.is_banned %}<span class="badge badge-red">banned</span>{% endif %}</td>
             <td class="text-small mono">{{ row.email }}</td>
-            <td class="text-small">{{ row.school.name if row.school else '—' }}</td>
+            <td class="text-small">{{ row.school_label or '—' }}</td>
             <td class="num">{{ rating_badge(row.rating, t) }}</td>
             <td><span class="badge badge-outline">{{ row.role }}</span></td>
             <td class="text-right nowrap">

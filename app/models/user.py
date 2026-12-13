@@ -54,6 +54,10 @@ class User(Base):
     school_id: Mapped[int | None] = mapped_column(ForeignKey("schools.id", ondelete="SET NULL"))
     school: Mapped[School | None] = relationship(back_populates="users")
 
+    # A school typed at sign-up that matches no School row. Only a label: it never
+    # gives the account a school's network or exam permissions.
+    school_name: Mapped[str | None] = mapped_column(String(200))
+
     grade: Mapped[int | None] = mapped_column(Integer)  # school year, for age brackets
     locale: Mapped[str] = mapped_column(String(5), default="ru")
     avatar_seed: Mapped[str | None] = mapped_column(String(32))
@@ -79,6 +83,10 @@ class User(Base):
     attempts: Mapped[list["Attempt"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+
+    @property
+    def school_label(self) -> str:
+        return self.school.name if self.school else (self.school_name or "")
 
     @property
     def is_staff(self) -> bool:

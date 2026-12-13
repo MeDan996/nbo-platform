@@ -9,7 +9,7 @@
       <div class="grow">
         <h1 style="margin-bottom:2px">{{ profile_user.full_name }}</h1>
         <div class="text-muted">@{{ profile_user.username }}
-          {% if profile_user.school %} · {{ profile_user.school.name }}{% endif %}
+          {% if profile_user.school_label %} · {{ profile_user.school_label }}{% endif %}
           {% if profile_user.grade %} · {{ t('auth.grade') }} {{ profile_user.grade }}{% endif %}
         </div>
         <div style="margin-top:8px">

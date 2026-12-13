@@ -35,7 +35,7 @@
           <tr {% if user and row.id == user.id %}style="background:var(--blue-light)"{% endif %}>
             <td><b>{{ loop.index }}</b></td>
             <td>{{ user_chip(row, 'sm') }}</td>
-            <td class="text-small text-muted">{{ row.school.name if row.school else '—' }}</td>
+            <td class="text-small text-muted">{{ row.school_label or '—' }}</td>
             <td class="num">{{ rating_badge(row.rating, t) }}</td>
             <td class="num text-muted">{{ row.peak_rating }}</td>
             <td class="num text-muted">{{ row.rated_contests }}</td>
