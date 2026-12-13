@@ -5,7 +5,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # Names a non-production deployment (for example "dev"). When set, every page
     # shows a banner saying so and asks search engines not to index it.
     env_label: str = ""
+    # Claude API key for the editor's translate button, read from the usual
+    # ANTHROPIC_API_KEY variable. Without it the button is switched off.
+    anthropic_api_key: str = Field("", validation_alias="ANTHROPIC_API_KEY")
 
     @model_validator(mode="before")
     @classmethod

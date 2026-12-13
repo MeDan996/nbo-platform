@@ -14,13 +14,15 @@ issue, test and migration figures are out of date.
 - Production (`master`, `ff5061d`) has the change-password screen, the show-password
   button and the fixes for issues 36-39.
 - `dev` is ahead of `master` by the removal of `railway.json`, the fix for issue 43
-  (formatting toolbar and formatting instructions in the question editor) and the
-  notes. None of it is **promoted yet**. The `railway.json` removal passed its test on
-  dev: same start command, health check, restart policy and dependency install.
-  Railway stops reading that file on 1 Jan 2027.
-- Issue 42 (a button that translates a question's text boxes from one language into
-  another) is open: the owner has not chosen a translation service yet.
-- 217 tests pass. One migration head: `e3f4a5b6c7d8`.
+  (formatting toolbar and formatting instructions in the question editor), the
+  translate button for issue 42 and the notes. None of it is **promoted yet**. The
+  `railway.json` removal passed its test on dev: same start command, health check,
+  restart policy and dependency install. Railway stops reading that file on 1 Jan 2027.
+- Issue 42 uses Claude (`app/services/translation.py`) and is switched off until the
+  `ANTHROPIC_API_KEY` variable is set on the Railway service, in each environment. It
+  has only been tested against a stand-in. **It is not marked Done yet**: after a real
+  translation has worked on dev, add the migration that marks it.
+- 231 tests pass. One migration head: `e3f4a5b6c7d8`.
 
 **Working on the next issues**
 

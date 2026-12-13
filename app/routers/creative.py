@@ -6,7 +6,8 @@ import secrets
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 
 from app.config import UPLOAD_DIR, settings
@@ -35,6 +36,7 @@ from app.models.exam import Exam, ExamQuestion, ExamSection
 from app.models.media import MediaFile
 from app.models.security import AuditLog
 from app.responses import redirect
+from app.services import translation
 from app.services.auth import require_author, require_reviewer
 from app.services.scoring import default_curve, expected_guessing_score, resolve_curve
 from app.services.slugs import unique_exam_slug
@@ -338,6 +340,7 @@ def edit_question(question_id: int, ctx: PageContext = Depends(get_context)):
         can_review=ctx.user.can(Role.REVIEWER),
         editor_locales=list(settings.locales),
         start_locale=_start_locale(question),
+        can_translate=translation.is_configured(),
     )
 
 
@@ -424,6 +427,49 @@ async def save_question(
 
     ctx.db.flush()
     return redirect(ctx, f"/creative/questions/{question.id}?saved=1")
+
+
+# The names of the editor's text boxes, without the language at the end.
+_TEXT_BOX = re.compile(r"title|stem|instructions|explanation|(st|fig)__\d+__(text|expl|caption|alt)")
+
+
+class TranslateRequest(BaseModel):
+    source: str
+    target: str
+    fields: dict[str, str]
+
+
+@router.post("/questions/{question_id}/translate")
+def translate_question(
+    question_id: int, payload: TranslateRequest, ctx: PageContext = Depends(get_context)
+):
+    """Translate what is in the editor's boxes now, saved or not. Nothing is
+    stored: the author reads the result and then presses Save."""
+    _owned_question(ctx, question_id)
+
+    def fail(reason: str, status_code: int):
+        message = ctx.t(f"creative.translate.error_{reason}")
+        return JSONResponse({"error": message}, status_code=status_code)
+
+    languages = {payload.source, payload.target}
+    if len(languages) != 2 or not languages <= set(settings.locales):
+        return fail("same", 400)
+    fields = {k: v for k, v in payload.fields.items() if v.strip()}
+    if not fields:
+        return fail("nothing", 400)
+    if not all(_TEXT_BOX.fullmatch(key) for key in fields):
+        return fail("failed", 400)
+    if (len(fields) > translation.MAX_FIELDS
+            or sum(map(len, fields.values())) > translation.MAX_CHARS):
+        return fail("too_long", 400)
+    if not translation.is_configured():
+        return fail("not_configured", 503)
+
+    ctx.db.commit()  # do not hold a database transaction open while Claude works
+    try:
+        return {"fields": translation.translate(fields, payload.source, payload.target)}
+    except translation.TranslationError as exc:
+        return fail(exc.reason, 502)
 
 
 @router.post("/questions/{question_id}/statements/add")

@@ -15,6 +15,9 @@
               flex-wrap:wrap; gap:12px; padding:8px 0; margin:0 0 14px; background:var(--bg-2);
               border-bottom:1px solid var(--line); }
   .lang-bar .loc-tabs { margin:0; }
+  .translate-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 14px; }
+  .translate-row select { width:auto; padding:5px 30px 5px 10px; }
+  .translate-row label { font-size:13.5px; font-weight:700; color:var(--muted); margin:0; }
   .fmt-bar { display:flex; flex-wrap:wrap; gap:4px; }
   .fmt-bar button { min-width:34px; height:32px; padding:0 8px; border:1px solid var(--line-2);
                     border-radius:var(--radius); background:var(--bg); color:var(--ink-2);
@@ -100,6 +103,32 @@
                 aria-label="{{ t('creative.format.' ~ name) }}">{{ face | safe }}</button>
       {% endfor %}
     </div>
+  </div>
+
+  {# Fills the boxes of one language from another. Nothing is stored until Save. #}
+  <div class="translate-row" data-translate
+       data-url="/creative/questions/{{ question.id }}/translate"
+       data-working="{{ t('creative.translate.working') }}" data-done="{{ t('creative.translate.done') }}"
+       data-nothing="{{ t('creative.translate.error_nothing') }}" data-same="{{ t('creative.translate.error_same') }}"
+       data-failed="{{ t('creative.translate.error_failed') }}" data-confirm="{{ t('creative.translate.confirm') }}">
+    <label for="translate-from">{{ t('creative.translate.from') }}</label>
+    <select id="translate-from">
+      {% for loc in editor_locales %}
+        <option value="{{ loc }}" {{ 'selected' if loc == start_locale }}>{{ loc | upper }}</option>
+      {% endfor %}
+    </select>
+    <label for="translate-to">{{ t('creative.translate.to') }}</label>
+    <select id="translate-to">
+      {% set first_target = editor_locales | reject('equalto', start_locale) | first %}
+      {% for loc in editor_locales %}
+        <option value="{{ loc }}" {{ 'selected' if loc == first_target }}>{{ loc | upper }}</option>
+      {% endfor %}
+    </select>
+    <button type="button" class="btn btn-sm btn-outline" data-translate-go
+            {{ 'disabled' if not can_translate }}>{{ t('creative.translate.button') }}</button>
+    <span class="text-small text-muted" role="status" data-translate-status>
+      {{- t('creative.translate.error_not_configured') if not can_translate -}}
+    </span>
   </div>
 
   <form method="post" action="/creative/questions/{{ question.id }}" id="question-form">
@@ -392,6 +421,7 @@
 
 {% block scripts %}
 <script src="{{ asset('static/js/format-toolbar.js') }}"></script>
+<script src="{{ asset('static/js/translate.js') }}"></script>
 <script>
 /* One language switch: every pane in the "lang" group (question text, figure
    fields, statements, preview) follows it. The choice is remembered for this
