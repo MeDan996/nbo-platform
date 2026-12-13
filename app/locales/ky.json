@@ -166,7 +166,7 @@
   "creative.translate.error_key": "Котормо ачкычы четке кагылды. Администраторго айтыңыз.",
   "creative.translate.error_not_configured": "Бул сайтта котормо азырынча жөндөлө элек.",
   "creative.translate.error_nothing": "Баштапкы тилде которо турган текст жок.",
-  "creative.translate.error_refused": "Claude бул текстти которуудан баш тартты.",
+  "creative.translate.error_refused": "Модель бул текстти которуудан баш тартты.",
   "creative.translate.error_same": "Эки башка тилди тандаңыз.",
   "creative.translate.error_too_long": "Бир жолу которуу үчүн текст өтө көп.",
   "creative.translate.from": "Которуу:",

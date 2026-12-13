@@ -36,7 +36,7 @@ from app.models.exam import Exam, ExamQuestion, ExamSection
 from app.models.media import MediaFile
 from app.models.security import AuditLog
 from app.responses import redirect
-from app.services import translation
+from app.services import llm, translation
 from app.services.auth import require_author, require_reviewer
 from app.services.scoring import default_curve, expected_guessing_score, resolve_curve
 from app.services.slugs import unique_exam_slug
@@ -340,7 +340,7 @@ def edit_question(question_id: int, ctx: PageContext = Depends(get_context)):
         can_review=ctx.user.can(Role.REVIEWER),
         editor_locales=list(settings.locales),
         start_locale=_start_locale(question),
-        can_translate=translation.is_configured(),
+        can_translate=llm.is_configured(),
     )
 
 
@@ -462,13 +462,13 @@ def translate_question(
     if (len(fields) > translation.MAX_FIELDS
             or sum(map(len, fields.values())) > translation.MAX_CHARS):
         return fail("too_long", 400)
-    if not translation.is_configured():
+    if not llm.is_configured():
         return fail("not_configured", 503)
 
-    ctx.db.commit()  # do not hold a database transaction open while Claude works
+    ctx.db.commit()  # do not hold a database transaction open while the model works
     try:
         return {"fields": translation.translate(fields, payload.source, payload.target)}
-    except translation.TranslationError as exc:
+    except llm.LLMError as exc:
         return fail(exc.reason, 502)
 
 

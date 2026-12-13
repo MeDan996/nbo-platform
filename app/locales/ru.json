@@ -166,7 +166,7 @@
   "creative.translate.error_key": "Ключ перевода отклонён. Сообщите администратору.",
   "creative.translate.error_not_configured": "Перевод на этом сайте пока не настроен.",
   "creative.translate.error_nothing": "На исходном языке нет текста для перевода.",
-  "creative.translate.error_refused": "Claude отказался переводить этот текст.",
+  "creative.translate.error_refused": "Модель отказалась переводить этот текст.",
   "creative.translate.error_same": "Выберите два разных языка.",
   "creative.translate.error_too_long": "Слишком много текста для одного перевода.",
   "creative.translate.from": "Перевести с",

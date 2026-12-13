@@ -166,7 +166,7 @@
   "creative.translate.error_key": "The translation key was rejected. Tell the administrator.",
   "creative.translate.error_not_configured": "Translation is not set up on this site yet.",
   "creative.translate.error_nothing": "There is no text in the source language to translate.",
-  "creative.translate.error_refused": "Claude declined to translate this text.",
+  "creative.translate.error_refused": "The model declined to translate this text.",
   "creative.translate.error_same": "Choose two different languages.",
   "creative.translate.error_too_long": "There is too much text to translate at once.",
   "creative.translate.from": "Translate from",

@@ -18,11 +18,15 @@ issue, test and migration figures are out of date.
   translate button for issue 42 and the notes. None of it is **promoted yet**. The
   `railway.json` removal passed its test on dev: same start command, health check,
   restart policy and dependency install. Railway stops reading that file on 1 Jan 2027.
-- Issue 42 uses Claude (`app/services/translation.py`) and is switched off until the
-  `ANTHROPIC_API_KEY` variable is set on the Railway service, in each environment. It
-  has only been tested against a stand-in. **It is not marked Done yet**: after a real
-  translation has worked on dev, add the migration that marks it.
-- 231 tests pass. One migration head: `e3f4a5b6c7d8`.
+- Issue 42 calls an Azure OpenAI deployment. All model calls go through
+  `app/services/llm.py`; new features that need a model should use it too. The
+  owner chose Azure OpenAI over Claude on 13 Dec.
+- The button is switched off until `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`
+  (ends in `/openai/v1`) and `AZURE_OPENAI_DEPLOYMENT` are set on the Railway
+  service, in each environment. It has only been tested against a stand-in.
+  **Issue 42 is not marked Done yet**: after a real translation has worked on dev,
+  add the migration that marks it.
+- 239 tests pass. One migration head: `e3f4a5b6c7d8`.
 
 **Working on the next issues**
 

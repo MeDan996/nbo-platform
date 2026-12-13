@@ -1,45 +1,53 @@
-"""The editor's translate button (issue 42). Claude is replaced by a stand-in."""
+"""The editor's translate button (issue 42). The model is replaced by a stand-in."""
 from __future__ import annotations
 
 import json
-from contextlib import contextmanager
 from types import SimpleNamespace
 
+import httpx
+import openai
 import pytest
 
 from app.config import settings
 from app.models.enums import Role
-from app.services import translation
+from app.services import llm, translation
 from tests.conftest import make_question, make_topic, make_user, sign_in
 
 
 @pytest.fixture(autouse=True)
-def fake_key(monkeypatch):
-    """No test may use a real key, whatever the machine running it has set."""
-    monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
+def fake_settings(monkeypatch):
+    """No test may use a real key or address, whatever the machine has set."""
+    monkeypatch.setattr(settings, "azure_openai_api_key", "test-key")
+    monkeypatch.setattr(settings, "azure_openai_endpoint", "https://example.invalid/openai/v1")
+    monkeypatch.setattr(settings, "azure_openai_deployment", "test-deployment")
 
 
-def answer_with(monkeypatch, reply=None, stop_reason="end_turn"):
+def stand_in(monkeypatch, create):
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(llm, "_client", lambda: client)
+
+
+def answer_with(monkeypatch, reply=None, finish_reason="stop", refusal=None):
     """Stand in for the API. By default every text comes back marked "ru: "."""
     sent = {}
 
-    @contextmanager
-    def stream(**request):
+    def create(**request):
         sent.update(request)
-        asked = json.loads(request["messages"][0]["content"])["fields"]
+        asked = json.loads(request["messages"][1]["content"])["fields"]
         text = reply if reply is not None else json.dumps(
             {"fields": [{"key": f["key"], "text": "ru: " + f["text"]} for f in asked]}
         )
-        message = SimpleNamespace(
-            stop_reason=stop_reason,
-            model=request["model"],
-            usage=SimpleNamespace(input_tokens=1, output_tokens=1),
-            content=[SimpleNamespace(type="text", text=text)],
+        choice = SimpleNamespace(
+            finish_reason=finish_reason,
+            message=SimpleNamespace(content=text, refusal=refusal),
         )
-        yield SimpleNamespace(get_final_message=lambda: message)
+        return SimpleNamespace(
+            model=request["model"],
+            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+            choices=[choice],
+        )
 
-    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
-    monkeypatch.setattr(translation, "_client", lambda: client)
+    stand_in(monkeypatch, create)
     return sent
 
 
@@ -49,20 +57,42 @@ def test_every_box_comes_back_under_its_own_key(monkeypatch):
     result = translation.translate({"stem": "Water", "st__1__text": "A"}, "en", "ru")
 
     assert result == {"stem": "ru: Water", "st__1__text": "ru: A"}
-    assert sent["model"] == "claude-opus-5-5"
-    assert "from English into Russian" in sent["system"]
+    assert sent["model"] == "test-deployment"
+    assert "from English into Russian" in sent["messages"][0]["content"]
+    assert sent["response_format"]["json_schema"]["strict"]
 
 
-@pytest.mark.parametrize("reply, stop_reason, reason", [
-    (None, "refusal", "refused"),
-    (None, "max_tokens", "too_long"),
-    ('{"fields": []}', "end_turn", "failed"),
-    ("not json", "end_turn", "failed"),
+@pytest.mark.parametrize("answer, reason", [
+    ({"finish_reason": "content_filter"}, "refused"),
+    ({"refusal": "No."}, "refused"),
+    ({"finish_reason": "length"}, "too_long"),
+    ({"reply": '{"fields": []}'}, "failed"),
+    ({"reply": "not json"}, "failed"),
 ])
-def test_a_reply_that_cannot_be_used_is_an_error(monkeypatch, reply, stop_reason, reason):
-    answer_with(monkeypatch, reply=reply, stop_reason=stop_reason)
+def test_a_reply_that_cannot_be_used_is_an_error(monkeypatch, answer, reason):
+    answer_with(monkeypatch, **answer)
 
-    with pytest.raises(translation.TranslationError) as raised:
+    with pytest.raises(llm.LLMError) as raised:
+        translation.translate({"stem": "Water"}, "en", "ru")
+
+    assert raised.value.reason == reason
+
+
+@pytest.mark.parametrize("error, status, code, reason", [
+    (openai.AuthenticationError, 401, None, "key"),
+    (openai.RateLimitError, 429, None, "busy"),
+    (openai.NotFoundError, 404, None, "failed"),
+    (openai.BadRequestError, 400, "content_filter", "refused"),
+    (openai.BadRequestError, 400, "unsupported_parameter", "failed"),
+])
+def test_an_error_from_the_service_is_named(monkeypatch, error, status, code, reason):
+    def create(**request):
+        response = httpx.Response(status, request=httpx.Request("POST", "https://example.invalid"))
+        raise error("no", response=response, body={"code": code})
+
+    stand_in(monkeypatch, create)
+
+    with pytest.raises(llm.LLMError) as raised:
         translation.translate({"stem": "Water"}, "en", "ru")
 
     assert raised.value.reason == reason
@@ -123,8 +153,11 @@ def test_only_people_who_may_edit_the_question_can_spend_on_it(client, db, monke
     assert not sent
 
 
-def test_without_a_key_the_button_is_switched_off(client, db, monkeypatch):
-    monkeypatch.setattr(settings, "anthropic_api_key", "")
+@pytest.mark.parametrize("missing", [
+    "azure_openai_api_key", "azure_openai_endpoint", "azure_openai_deployment",
+])
+def test_unless_all_three_settings_are_there_the_button_is_off(client, db, monkeypatch, missing):
+    monkeypatch.setattr(settings, missing, "")
     question, author = authored(db)
     sign_in(client, author)
 
