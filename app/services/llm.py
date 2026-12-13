@@ -66,17 +66,33 @@ def _named_errors(task: str):
         raise LLMError("failed") from exc
 
 
-def ask_json(task: str, system: str, user: str, schema: dict, max_tokens: int = 32_000) -> dict:
+def ask_json(
+    task: str,
+    system: str,
+    user: str,
+    schema: dict,
+    max_tokens: int = 32_000,
+    image: tuple[bytes, str] | None = None,
+) -> dict:
     """Send one request and return the reply, which follows `schema`.
 
-    `task` names the request in the logs and in the schema.
+    `task` names the request in the logs and in the schema. `image` is a picture
+    the model reads along with `user`, as its bytes and MIME type.
     """
+    content: str | list = user
+    if image:
+        data, mime = image
+        url = f"data:{mime};base64,{base64.b64encode(data).decode()}"
+        content = [
+            {"type": "text", "text": user},
+            {"type": "image_url", "image_url": {"url": url}},
+        ]
     with _named_errors(task):
         completion = _client().chat.completions.create(
             model=settings.azure_openai_deployment,
             messages=[
                 {"role": "system", "content": system},
-                {"role": "user", "content": user},
+                {"role": "user", "content": content},
             ],
             response_format={
                 "type": "json_schema",

@@ -3,6 +3,7 @@ replaced by a stand-in."""
 from __future__ import annotations
 
 import base64
+import json
 from types import SimpleNamespace
 
 import httpx
@@ -28,6 +29,8 @@ def fake_settings(monkeypatch):
     monkeypatch.setattr(settings, "azure_image_endpoint", "https://example.invalid/openai/v1")
     monkeypatch.setattr(settings, "azure_image_deployment", "test-images")
     monkeypatch.setattr(settings, "azure_image_api_key", "test-key")
+    # The text model reads a figure's labels; off unless a test stands in for it.
+    monkeypatch.setattr(settings, "azure_openai_api_key", "")
 
 
 def stand_in(monkeypatch, error=None):
@@ -43,6 +46,29 @@ def stand_in(monkeypatch, error=None):
 
     client = SimpleNamespace(images=SimpleNamespace(edit=edit))
     monkeypatch.setattr(llm, "_image_client", lambda: client)
+    return sent
+
+
+def stand_in_text(monkeypatch, labels=(), error=None):
+    """A text model that reads the given (original, translation) pairs."""
+    sent = {}
+
+    def create(**request):
+        sent.update(request)
+        if error:
+            raise error
+        reply = {"labels": [{"original": a, "translation": b} for a, b in labels]}
+        message = SimpleNamespace(content=json.dumps(reply), refusal=None)
+        return SimpleNamespace(
+            model="test-text", usage=None,
+            choices=[SimpleNamespace(finish_reason="stop", message=message)],
+        )
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(settings, "azure_openai_api_key", "test-key")
+    monkeypatch.setattr(settings, "azure_openai_endpoint", "https://example.invalid/openai/v1")
+    monkeypatch.setattr(settings, "azure_openai_deployment", "test-text")
+    monkeypatch.setattr(llm, "_client", lambda: client)
     return sent
 
 
@@ -84,6 +110,34 @@ def test_a_translation_is_shown_but_not_stored(client, db, monkeypatch, made):
     assert "from English into Russian" in sent["prompt"]
     assert "Keep Latin names." in sent["prompt"]
     assert db.scalar(select(MediaFile.id).where(MediaFile.data == NEW)) is None
+
+
+def test_the_text_model_words_the_translation(client, monkeypatch, made):
+    read = stand_in_text(monkeypatch, [("Eyespots", "Глазки"), ("Bicyclus", "Bicyclus")])
+    drawn = stand_in(monkeypatch)
+
+    assert generate(client, made, prompt="Say eyespot, not ocellus.").status_code == 200
+
+    system, user = read["messages"]
+    assert "from English into Russian" in system["content"]
+    assert user["content"][0] == {"type": "text", "text": "Say eyespot, not ocellus."}
+    assert user["content"][1]["image_url"]["url"] == (
+        "data:image/png;base64," + base64.b64encode(OLD).decode()
+    )
+    assert '"Eyespots" becomes "Глазки"' in drawn["prompt"]
+    assert 'exactly as they are: "Bicyclus"' in drawn["prompt"]
+    assert "Say eyespot, not ocellus." in drawn["prompt"]
+
+
+def test_no_picture_is_drawn_if_the_labels_cannot_be_read(client, monkeypatch, made):
+    stand_in_text(monkeypatch, error=rejected(401, None))
+    drawn = stand_in(monkeypatch)
+
+    response = generate(client, made)
+
+    assert response.status_code == 502
+    assert "Sign-in to the image model failed" in response.json()["error"]
+    assert drawn == {}
 
 
 def test_a_change_to_the_content_uses_the_authors_words(client, monkeypatch, made):

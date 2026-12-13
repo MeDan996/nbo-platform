@@ -657,9 +657,14 @@ def generate_figure(
 
     ctx.db.commit()  # do not hold a database transaction open while the model works
     try:
+        labels = []
+        if payload.mode == "translate" and llm.is_configured():
+            labels = figure_edit.read_labels(
+                data, mime, payload.from_locale, payload.to_locale, prompt
+            )
         made = llm.edit_image(
             figure_edit.build_prompt(
-                payload.mode, payload.from_locale, payload.to_locale, prompt
+                payload.mode, payload.from_locale, payload.to_locale, prompt, labels
             ),
             data,
             mime,
