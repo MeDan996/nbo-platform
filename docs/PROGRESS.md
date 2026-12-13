@@ -4,6 +4,43 @@ Written 29 Nov 2026 to keep the state of the project after a long working sessio
 For how releases work, see [ENVIRONMENTS.md](ENVIRONMENTS.md); for how the archive is
 organised, see [ARCHIVE_SECTIONS.md](ARCHIVE_SECTIONS.md).
 
+## Start here (updated 13 Dec 2026)
+
+This section is current. The sections below it date from 29 Nov, and their commit,
+issue, test and migration figures are out of date.
+
+**State**
+
+- Production (`master`, `ff5061d`) has the change-password screen, the show-password
+  button and the fixes for issues 36-39.
+- `dev` is ahead of `master` by the removal of `railway.json` and by this note. The
+  removal passed its test on dev: same start command, health check, restart policy
+  and dependency install. It is **not promoted yet**, and the next promotion carries
+  it to production. Railway stops reading that file on 1 Jan 2027.
+- 211 tests pass. One migration head: `d2e3f4a5b6c7`.
+
+**Working on the next issues**
+
+1. `git switch dev` and `git pull`.
+2. Read the open issues in the production Issues panel. Reading the production
+   database needs the owner's approval each time.
+3. Fix on `dev`, with tests (`uv run pytest`).
+4. Add a migration that marks the fixed issues Done, matched by number and the start
+   of the wording (see `d2e3f4a5b6c7_review_locales_school_name.py`). A request made
+   outside the panel is added to it by a migration.
+5. Push to `dev`, check that the tests and the dev site pass, and let the owner try it.
+6. Only when the owner says "promote": pull request from `dev` to `master`, merge,
+   check production, then fast-forward `dev` to `master`.
+
+**Known follow-ups, not yet in the Issues panel**
+
+- On medium-width screens the header pushes items such as "Log out" off screen.
+- A language added to a question after it was sent for review is not shown to
+  students, and an approved question cannot be sent again.
+- Review error and warning messages are in English only.
+- A local SQLite database made before 30 Nov lacks the new columns. Run migrations
+  on it or start a fresh one.
+
 ## Where things stand
 
 - **Production:** https://nbo-platform-production.up.railway.app, deploys from `master`
