@@ -12,9 +12,27 @@
   .loc-pane[hidden] { display:none; }
   html { scroll-padding-top: calc(var(--header-h) + 64px); }  /* anchors clear header + language bar */
   .lang-bar { position:sticky; top:var(--header-h); z-index:20; display:flex; align-items:center;
-              gap:12px; padding:8px 0; margin:0 0 14px; background:var(--bg-2);
+              flex-wrap:wrap; gap:12px; padding:8px 0; margin:0 0 14px; background:var(--bg-2);
               border-bottom:1px solid var(--line); }
   .lang-bar .loc-tabs { margin:0; }
+  .fmt-bar { display:flex; flex-wrap:wrap; gap:4px; }
+  .fmt-bar button { min-width:34px; height:32px; padding:0 8px; border:1px solid var(--line-2);
+                    border-radius:var(--radius); background:var(--bg); color:var(--ink-2);
+                    font:inherit; font-size:14px; cursor:pointer; }
+  .fmt-bar button:hover { background:var(--blue-light); border-color:var(--blue); }
+  .fmt-help { display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:13px;
+              align-items:start; }
+  .fmt-help code { white-space:pre; justify-self:start; }
+  .fmt-help p, .fmt-help ul, .fmt-help ol, .fmt-help .md-table-wrap { margin:0; }
+  .fmt-help ul, .fmt-help ol { padding-left:18px; }
+  .fmt-help .md-table { min-width:0; width:auto; font-size:13px; }
+  .fmt-help .md-table th, .fmt-help .md-table td { padding:2px 10px; }
+  @media (max-width: 620px) {
+    html { scroll-padding-top: calc(var(--header-h) + 112px); }
+    .lang-bar { gap:8px; }
+    .fmt-bar { gap:2px; }
+    .fmt-bar button { min-width:31px; padding:0 4px; }
+  }
   .lang-bar-label { font-size:13px; font-weight:700; color:var(--muted); text-transform:uppercase;
                     letter-spacing:.04em; }
   .st-card { border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-bottom:12px; }
@@ -72,6 +90,16 @@
                 class="{{ 'active' if loc == start_locale }}">{{ loc | upper }}</button>
       {% endfor %}
     </div>
+    <div class="fmt-bar" role="toolbar" aria-label="{{ t('creative.format.toolbar') }}" data-format-bar>
+      {% for name, face in [
+           ('bold', '<b>B</b>'), ('italic', '<i>I</i>'), ('underline', '<u>U</u>'),
+           ('strikethrough', '<s>S</s>'), ('subscript', 'x<sub>2</sub>'),
+           ('superscript', 'x<sup>2</sup>'), ('code', '&lt;/&gt;'),
+           ('bullets', '• —'), ('numbers', '1. —')] %}
+        <button type="button" data-format="{{ name }}" title="{{ t('creative.format.' ~ name) }}"
+                aria-label="{{ t('creative.format.' ~ name) }}">{{ face | safe }}</button>
+      {% endfor %}
+    </div>
   </div>
 
   <form method="post" action="/creative/questions/{{ question.id }}" id="question-form">
@@ -97,9 +125,6 @@
           <div class="field">
             <label for="stem__{{ loc }}">{{ t('creative.stem') }} ({{ loc | upper }})</label>
             <textarea class="stem" id="stem__{{ loc }}" name="stem__{{ loc }}">{{ tr.stem if tr else '' }}</textarea>
-            <div class="field-hint">
-              **bold** · *italic* · ~sub~ (H~2~O) · ^sup^ (Ca^2+^) · pipe tables · ![caption](/media/…)
-            </div>
           </div>
           <div class="field">
             <label for="instructions__{{ loc }}">{{ t('survival.instructions') }}</label>
@@ -226,6 +251,18 @@
 
     {# ------------------------------------------------------------- sidebar #}
     <aside class="stack">
+      <div class="card" data-format-help>
+        <h3 style="font-size:16px">{{ t('creative.format.instructions') }}</h3>
+        <p class="field-hint" style="margin:0 0 10px">{{ t('creative.format.help') }}</p>
+        <div class="fmt-help">
+          {% for sample in ['**bold**', '*italic*', '<u>underline</u>', '~~strike~~', 'H~2~O',
+                            'Ca^2+^', '`code`', '- item', '1. item', '| A | B |\n|---|---|\n| 1 | 2 |'] %}
+            <code>{{ sample }}</code><div>{{ sample | md | safe }}</div>
+          {% endfor %}
+          <code>![caption](/media/…)</code><div>{{ t('creative.format.image') }}</div>
+        </div>
+      </div>
+
       <div class="card">
         <h3 style="font-size:16px">{{ t('creative.question_type') }}</h3>
         <div class="field">
@@ -354,6 +391,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ asset('static/js/format-toolbar.js') }}"></script>
 <script>
 /* One language switch: every pane in the "lang" group (question text, figure
    fields, statements, preview) follows it. The choice is remembered for this

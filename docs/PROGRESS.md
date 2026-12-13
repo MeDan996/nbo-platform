@@ -13,11 +13,14 @@ issue, test and migration figures are out of date.
 
 - Production (`master`, `ff5061d`) has the change-password screen, the show-password
   button and the fixes for issues 36-39.
-- `dev` is ahead of `master` by the removal of `railway.json` and by this note. The
-  removal passed its test on dev: same start command, health check, restart policy
-  and dependency install. It is **not promoted yet**, and the next promotion carries
-  it to production. Railway stops reading that file on 1 Jan 2027.
-- 211 tests pass. One migration head: `d2e3f4a5b6c7`.
+- `dev` is ahead of `master` by the removal of `railway.json`, the fix for issue 43
+  (formatting toolbar and formatting instructions in the question editor) and the
+  notes. None of it is **promoted yet**. The `railway.json` removal passed its test on
+  dev: same start command, health check, restart policy and dependency install.
+  Railway stops reading that file on 1 Jan 2027.
+- Issue 42 (a button that translates a question's text boxes from one language into
+  another) is open: the owner has not chosen a translation service yet.
+- 217 tests pass. One migration head: `e3f4a5b6c7d8`.
 
 **Working on the next issues**
 
