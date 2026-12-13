@@ -287,6 +287,14 @@ class Figure(Base):
     )
     question: Mapped[Question] = relationship(back_populates="figures")
 
+    def own_path(self, locale: str) -> str | None:
+        """The picture made for one language version, if it has its own."""
+        return next((t.path for t in self.translations if t.locale == locale), None)
+
+    def path_for(self, locale: str) -> str:
+        """The picture a language version shows: its own, else the original."""
+        return self.own_path(locale) or self.path
+
     def caption(self, locale: str) -> str:
         by_locale = {t.locale: t for t in self.translations}
         t = by_locale.get(locale) or next(iter(by_locale.values()), None)
@@ -306,6 +314,9 @@ class FigureTranslation(Base):
     locale: Mapped[str] = mapped_column(String(5), index=True)
     caption: Mapped[str | None] = mapped_column(Text)
     alt_text: Mapped[str | None] = mapped_column(Text)
+    # A translated or altered picture for this language only (issue 44). Empty
+    # means the figure's original picture.
+    path: Mapped[str | None] = mapped_column(String(300))
 
     figure: Mapped[Figure] = relationship(back_populates="translations")
 

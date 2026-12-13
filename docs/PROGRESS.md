@@ -22,7 +22,13 @@ issue, test and migration figures are out of date.
   `/openai/v1`) and `AZURE_OPENAI_DEPLOYMENT` are set on the Railway service. Dev has
   them and a real translation worked there. **Production did not have them when it was
   promoted**, so the button is off there until they are added and deployed.
-- 239 tests pass. One migration head: `f4a5b6c7d8e9`.
+- Issue 44 (edit a figure's picture with a model) is on `dev` only and **not marked
+  Done**. A figure can have its own picture per language
+  (`figure_translations.path`); replaced pictures stay in `media_files`. It needs
+  `AZURE_IMAGE_ENDPOINT` and `AZURE_IMAGE_DEPLOYMENT`, plus `AZURE_IMAGE_API_KEY` or a
+  service principal. It has only been tested against a stand-in: check on the real
+  model that it supports editing and keeps a wide figure's proportions.
+- 257 tests pass. One migration head: `a5b6c7d8e9f0`.
 
 **Working on the next issues**
 

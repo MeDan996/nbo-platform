@@ -1,0 +1,203 @@
+"""Editing a figure's picture with the image model (issue 44). The model is
+replaced by a stand-in."""
+from __future__ import annotations
+
+import base64
+from types import SimpleNamespace
+
+import httpx
+import openai
+import pytest
+from azure.core.exceptions import ClientAuthenticationError
+from sqlalchemy import select
+
+from app.config import settings
+from app.models.content import Figure, Question
+from app.models.enums import Role
+from app.models.media import MediaFile
+from app.services import llm
+from tests.conftest import make_question, make_topic, make_user, sign_in
+
+OLD = b"\x89PNG\r\n\x1a\nold picture"
+NEW = b"\x89PNG\r\n\x1a\nnew picture"
+
+
+@pytest.fixture(autouse=True)
+def fake_settings(monkeypatch):
+    """No test may use a real key or address, whatever the machine has set."""
+    monkeypatch.setattr(settings, "azure_image_endpoint", "https://example.invalid/openai/v1")
+    monkeypatch.setattr(settings, "azure_image_deployment", "test-images")
+    monkeypatch.setattr(settings, "azure_image_api_key", "test-key")
+
+
+def stand_in(monkeypatch, error=None):
+    sent = {}
+
+    def edit(**request):
+        sent.update(request)
+        if error:
+            raise error
+        return SimpleNamespace(
+            usage=None, data=[SimpleNamespace(b64_json=base64.b64encode(NEW).decode())]
+        )
+
+    client = SimpleNamespace(images=SimpleNamespace(edit=edit))
+    monkeypatch.setattr(llm, "_image_client", lambda: client)
+    return sent
+
+
+@pytest.fixture()
+def made(client, db):
+    """An author's question with one uploaded figure, the author signed in."""
+    question = make_question(db, topic=make_topic(db))
+    author = make_user(db, "writer", role=Role.AUTHOR)
+    question.author_id = author.id
+    db.commit()
+    sign_in(client, author)
+    client.post(f"/creative/questions/{question.id}/figures?lang=en",
+                files={"file": ("a.png", OLD, "image/png")})
+    db.expire_all()  # a real request would start with a fresh session
+    figure = db.scalar(select(Figure).where(Figure.question_id == question.id))
+    base = f"/creative/questions/{question.id}/figures/{figure.id}"
+    return SimpleNamespace(question=question, figure=figure, author=author, base=base)
+
+
+def generate(client, made, **changes):
+    body = {"mode": "translate", "from_locale": "en", "to_locale": "ru", "prompt": ""}
+    body.update(changes)
+    return client.post(f"{made.base}/generate?lang=en", json=body)
+
+
+def keep(client, made, locale="ru", data=NEW):
+    return client.post(f"{made.base}/keep?lang=en", data={"locale": locale},
+                       files={"file": ("edit.png", data, "image/png")})
+
+
+def test_a_translation_is_shown_but_not_stored(client, db, monkeypatch, made):
+    sent = stand_in(monkeypatch)
+
+    response = generate(client, made, prompt="Keep Latin names.")
+
+    assert response.json() == {"image": "data:image/png;base64," + base64.b64encode(NEW).decode()}
+    assert sent["model"] == "test-images"
+    assert sent["image"] == ("figure.png", OLD, "image/png")
+    assert "from English into Russian" in sent["prompt"]
+    assert "Keep Latin names." in sent["prompt"]
+    assert db.scalar(select(MediaFile.id).where(MediaFile.data == NEW)) is None
+
+
+def test_a_change_to_the_content_uses_the_authors_words(client, monkeypatch, made):
+    sent = stand_in(monkeypatch)
+
+    response = generate(client, made, mode="change", from_locale="ru", prompt="Remove panel 2")
+
+    assert response.status_code == 200
+    assert "Make only this change: Remove panel 2" in sent["prompt"]
+    assert "Translate" not in sent["prompt"]
+
+
+@pytest.mark.parametrize("changes, message", [
+    ({"from_locale": "ru"}, "different language"),
+    ({"to_locale": "xx"}, "could not be made"),
+    ({"mode": "paint"}, "could not be made"),
+    ({"mode": "change"}, "Describe what to change"),
+    ({"prompt": "x" * 2001}, "too long"),
+])
+def test_requests_that_are_turned_away(client, monkeypatch, made, changes, message):
+    sent = stand_in(monkeypatch)
+
+    response = generate(client, made, **changes)
+
+    assert response.status_code == 400 and message in response.json()["error"]
+    assert not sent
+
+
+def test_keeping_gives_one_language_its_own_picture(client, db, made):
+    original = made.figure.path
+
+    url = keep(client, made).json()["url"]
+
+    db.refresh(made.figure)
+    assert url == "/media/" + made.figure.path_for("ru") != "/media/" + original
+    assert made.figure.path == original
+    assert made.figure.path_for("en") == original
+    assert client.get(url).content == NEW
+    assert client.get("/media/" + original).content == OLD
+
+    page = client.get(f"/creative/questions/{made.question.id}?lang=en").text
+    assert url in page and "/media/" + original in page
+
+
+def test_the_next_edit_starts_from_the_picture_that_language_shows(client, monkeypatch, made):
+    keep(client, made)
+    sent = stand_in(monkeypatch)
+
+    generate(client, made, mode="change", from_locale="ru", prompt="Add a scale bar")
+
+    assert sent["image"][1] == NEW
+
+
+def test_going_back_to_the_original(client, db, made):
+    keep(client, made)
+
+    response = client.post(f"{made.base}/original?lang=en", data={"locale": "ru"})
+
+    db.refresh(made.figure)
+    assert response.json() == {"url": "/media/" + made.figure.path}
+    assert made.figure.path_for("ru") == made.figure.path
+
+
+def test_only_an_image_can_be_kept(client, db, made):
+    assert keep(client, made, data=b"<html>").status_code == 400
+    assert keep(client, made, locale="xx").status_code == 400
+    db.refresh(made.figure)
+    assert made.figure.own_path("ru") is None
+
+
+def test_a_copy_of_the_question_keeps_each_languages_picture(client, db, made):
+    keep(client, made)
+    db.refresh(made.figure)
+
+    client.post(f"/creative/questions/{made.question.id}/clone?lang=en")
+
+    copy = db.scalar(select(Question).where(Question.id != made.question.id))
+    assert [f.path_for("ru") for f in copy.figures] == [made.figure.path_for("ru")]
+
+
+def test_only_people_who_may_edit_the_question_can_use_it(client, db, monkeypatch, made):
+    sent = stand_in(monkeypatch)
+    for user in (make_user(db, "student"), make_user(db, "other", role=Role.AUTHOR)):
+        sign_in(client, user)
+        assert generate(client, made).status_code == 403
+        assert keep(client, made).status_code == 403
+        assert client.post(f"{made.base}/original", data={"locale": "ru"}).status_code == 403
+    assert not sent
+
+
+def test_without_an_image_model_the_editor_is_switched_off(client, monkeypatch, made):
+    monkeypatch.setattr(settings, "azure_image_deployment", "")
+
+    page = client.get(f"/creative/questions/{made.question.id}?lang=en").text
+
+    assert "Picture editing is not set up" in page
+    assert generate(client, made).status_code == 503
+
+
+def rejected(status, code):
+    response = httpx.Response(status, request=httpx.Request("POST", "https://example.invalid"))
+    error = openai.BadRequestError if status == 400 else openai.AuthenticationError
+    return error("no", response=response, body={"code": code})
+
+
+@pytest.mark.parametrize("error, message", [
+    (ClientAuthenticationError("no credential"), "Sign-in to the image model failed"),
+    (rejected(401, None), "Sign-in to the image model failed"),
+    (rejected(400, "moderation_blocked"), "declined"),
+    (rejected(400, "invalid_size"), "could not be made"),
+])
+def test_a_failure_is_explained(client, monkeypatch, made, error, message):
+    stand_in(monkeypatch, error=error)
+
+    response = generate(client, made)
+
+    assert response.status_code == 502 and message in response.json()["error"]

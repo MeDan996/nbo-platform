@@ -149,10 +149,11 @@
 <div class="question-figures">
   {% for figure in figures %}
   <figure class="figure">
-    {% if missing and figure.id in missing %}
+    {% if missing and figure.id in missing and not figure.own_path(locale) %}
       <div class="flash flash-warn">Image file missing.</div>
     {% else %}
-      <img src="/media/{{ figure.path }}" alt="{{ figure.alt(locale) }}" loading="lazy">
+      <img src="/media/{{ figure.path_for(locale) }}" alt="{{ figure.alt(locale) }}" loading="lazy"
+           data-figure="{{ figure.id }}" data-locale="{{ locale }}">
     {% endif %}
     {% if figure.caption(locale) %}<figcaption>{{ figure.caption(locale) }}</figcaption>{% endif %}
   </figure>

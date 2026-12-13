@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     azure_openai_api_key: str = Field("", validation_alias="AZURE_OPENAI_API_KEY")
     azure_openai_endpoint: str = Field("", validation_alias="AZURE_OPENAI_ENDPOINT")
     azure_openai_deployment: str = Field("", validation_alias="AZURE_OPENAI_DEPLOYMENT")
+    # The image model behind the figure editor. Without a key the app signs in
+    # with Microsoft Entra ID (AZURE_TENANT_ID, AZURE_CLIENT_ID and
+    # AZURE_CLIENT_SECRET on a server).
+    azure_image_endpoint: str = Field("", validation_alias="AZURE_IMAGE_ENDPOINT")
+    azure_image_deployment: str = Field("", validation_alias="AZURE_IMAGE_DEPLOYMENT")
+    azure_image_api_key: str = Field("", validation_alias="AZURE_IMAGE_API_KEY")
 
     @model_validator(mode="before")
     @classmethod

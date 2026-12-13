@@ -76,7 +76,7 @@
           {% endif %}
         </div>
 
-        {{ question_figures(q.figures, locale) }}
+        {{ question_figures(q.figures, q.display_locale(locale) or locale) }}
 
         {% if q.question_type in ('tf_block',) %}
           <div class="panel" style="margin:0 24px 8px;font-size:13.5px;color:var(--muted)">
