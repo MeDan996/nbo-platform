@@ -11,12 +11,12 @@ issue, test and migration figures are out of date.
 
 **State**
 
-- Production (`master`, `6c4eef9`, promoted 13 Dec) has the fixes for issues 36-39,
+- Production (`master`, `96a342f`, promoted 13 Dec) has the fixes for issues 36-39,
   42 (translate button), 43 (formatting toolbar and instructions) and 44 (editing a
-  figure's picture), with every kept picture listed for going back.
-- `dev` also has dev's issues 32 (a question can be sent for review again, which
-  takes an approved one out of practice until it is approved) and 33 (a "What's new"
-  page under Issues, dated by `issues.resolved_at`).
+  figure's picture, with every kept picture listed for going back), a question can be
+  sent for review again (which takes an approved one out of practice until it is
+  approved), and Issues has a "What's new" page dated by `issues.resolved_at`.
+  `dev` is ahead of `master` only by notes.
 - Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
   owner chose Azure OpenAI over Claude on 13 Dec.
