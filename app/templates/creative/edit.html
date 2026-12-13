@@ -42,6 +42,25 @@
   .st-card.is-true { border-left:4px solid var(--green); }
   .st-card.is-false { border-left:4px solid var(--red); }
   textarea.stem { min-height:170px; font-family:var(--mono); font-size:14px; }
+  .fig-tools { align-items:center; gap:8px; margin:8px 0 12px; }
+  .fig-versions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 12px; }
+  .fig-versions[hidden] { display:none; }
+  .fig-version { display:flex; flex-direction:column; align-items:center; gap:3px; padding:4px;
+    background:#fff; border:2px solid var(--line-2); border-radius:8px; cursor:pointer;
+    font:inherit; font-size:12px; }
+  .fig-version img { width:96px; height:60px; object-fit:contain; margin:0; }
+  .fig-version[aria-pressed="true"] { border-color:var(--blue); font-weight:700; }
+  .fig-editor { width:min(1000px, 94vw); max-height:92vh; overflow:auto; padding:20px;
+                border:1px solid var(--line-2); border-radius:var(--radius, 12px);
+                background:var(--bg); color:inherit; }
+  .fig-editor::backdrop { background:rgba(0,0,0,.45); }
+  .fig-editor-row { align-items:center; gap:14px; margin-bottom:10px; }
+  .fig-editor-row select { width:auto; padding:5px 30px 5px 10px; }
+  .fig-compare { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .fig-compare figure { margin:0; min-width:0; }
+  .fig-compare figcaption { font-size:13.5px; font-weight:700; margin-bottom:6px; }
+  .fig-compare img { width:100%; height:auto; border:1px solid var(--line-2); background:#fff; }
+  @media (max-width: 620px) { .fig-compare { grid-template-columns:1fr; } }
 </style>
 {% endblock %}
 
@@ -177,10 +196,42 @@
           <div class="figure fig-edit">
             {% if figure.id in missing_figures %}
               <div class="flash flash-warn">The image file for this figure was lost. Delete it and upload it again.</div>
-            {% else %}
-              <img src="/media/{{ figure.path }}" alt="{{ figure.alt(locale) }}">
             {% endif %}
             {% if figure.in_appendix %}<span class="badge badge-outline">appendix</span>{% endif %}
+            {# Each language can have its own picture, shown with that language's tab. #}
+            {% for loc in editor_locales %}
+            {% if figure.id not in missing_figures or figure.versions_for(loc) %}
+            <div data-tabs-pane="lang" data-loc="{{ loc }}" {{ 'hidden' if loc != start_locale }}>
+              <img src="/media/{{ figure.path_for(loc) }}" alt="{{ figure.alt(loc) }}"
+                   data-figure="{{ figure.id }}" data-locale="{{ loc }}">
+              <div class="row row-wrap fig-tools">
+                <button class="btn btn-sm btn-outline" type="button" data-figure-edit="{{ figure.id }}"
+                        data-loc="{{ loc }}" {{ 'disabled' if not can_edit_images }}>
+                  {{ t('creative.image.edit') }} ({{ loc | upper }})</button>
+                {% if not can_edit_images %}
+                <span class="text-small text-muted">{{ t('creative.image.error_not_configured') }}</span>
+                {% endif %}
+              </div>
+              {# The original and every kept picture; the highlighted one is shown. #}
+              {% set own = figure.own_path(loc) %}
+              {% set kept = figure.versions_for(loc) %}
+              <div class="fig-versions" data-figure-versions="{{ figure.id }}" data-loc="{{ loc }}"
+                   {{ 'hidden' if not kept }}>
+                <span class="text-small text-muted">{{ t('creative.image.saved') }}</span>
+                <button class="fig-version" type="button" data-version="0"
+                        aria-pressed="{{ 'false' if own else 'true' }}">
+                  <img src="/media/{{ figure.path }}" alt="" loading="lazy">
+                  <span>{{ t('creative.image.original') }}</span></button>
+                {% for version in kept %}
+                <button class="fig-version" type="button" data-version="{{ version.id }}"
+                        aria-pressed="{{ 'true' if own == version.path else 'false' }}">
+                  <img src="/media/{{ version.path }}" alt="" loading="lazy">
+                  <span>{{ loop.index }}</span></button>
+                {% endfor %}
+              </div>
+            </div>
+            {% endif %}
+            {% endfor %}
             {# Only the language chosen in the question text tabs is shown. #}
             {% for loc in editor_locales %}
             {% set ftr = (figure.translations | selectattr('locale', 'equalto', loc) | first) %}
@@ -384,6 +435,44 @@
         action="/creative/questions/{{ question.id }}/figures/{{ figure.id }}/delete"></form>
   {% endfor %}
 
+  {# ---------------------------------------------------------- figure editor #}
+  <dialog class="fig-editor" data-figure-editor data-url="/creative/questions/{{ question.id }}/figures"
+          data-working="{{ t('creative.image.working') }}" data-done="{{ t('creative.image.done') }}"
+          data-saving="{{ t('creative.image.saving') }}" data-failed="{{ t('creative.image.error_failed') }}"
+          data-generate="{{ t('creative.image.generate') }}" data-regenerate="{{ t('creative.image.regenerate') }}">
+    <h2 style="font-size:18px;margin:0 0 10px">{{ t('creative.image.title') }}
+      (<span data-editor-target></span>)</h2>
+    <div class="row row-wrap fig-editor-row">
+      <label class="checkbox"><input type="radio" name="figure-mode" value="translate" checked>
+        {{ t('creative.image.mode_translate') }}</label>
+      <label class="checkbox"><input type="radio" name="figure-mode" value="change">
+        {{ t('creative.image.mode_change') }}</label>
+    </div>
+    <div class="row row-wrap fig-editor-row">
+      <label for="figure-from">{{ t('creative.image.from') }}</label>
+      <select id="figure-from">
+        {% for loc in editor_locales %}<option value="{{ loc }}">{{ loc | upper }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="figure-prompt">{{ t('creative.image.prompt') }}</label>
+      <textarea id="figure-prompt" rows="3" maxlength="2000"
+                data-translate-hint="{{ t('creative.image.hint_translate') }}"
+                data-change-hint="{{ t('creative.image.hint_change') }}"></textarea>
+    </div>
+    <div class="fig-compare">
+      <figure><figcaption>{{ t('creative.image.before') }}</figcaption><img data-editor-before alt=""></figure>
+      <figure><figcaption>{{ t('creative.image.after') }}</figcaption><img data-editor-after alt="" hidden></figure>
+    </div>
+    <p class="text-small text-muted">{{ t('creative.image.check') }}</p>
+    <p class="text-small" data-editor-status role="status"></p>
+    <div class="row row-wrap" style="justify-content:flex-end">
+      <button class="btn btn-ghost" type="button" data-editor-close>{{ t('creative.image.close') }}</button>
+      <button class="btn btn-outline" type="button" data-editor-generate>{{ t('creative.image.generate') }}</button>
+      <button class="btn btn-primary" type="button" data-editor-keep disabled>{{ t('creative.image.keep') }}</button>
+    </div>
+  </dialog>
+
   {# ----------------------------------------------------------------- preview #}
   {% for loc in editor_locales %}
   <div class="card loc-pane" data-tabs-pane="lang" data-loc="{{ loc }}" style="margin-top:18px"
@@ -422,6 +511,7 @@
 {% block scripts %}
 <script src="{{ asset('static/js/format-toolbar.js') }}"></script>
 <script src="{{ asset('static/js/translate.js') }}"></script>
+<script src="{{ asset('static/js/figure-editor.js') }}"></script>
 <script>
 /* One language switch: every pane in the "lang" group (question text, figure
    fields, statements, preview) follows it. The choice is remembered for this

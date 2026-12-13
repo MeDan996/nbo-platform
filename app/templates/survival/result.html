@@ -68,7 +68,7 @@
     {% if q.figures %}
     <div class="question-figures">
       {% for figure in q.figures %}
-      <figure class="figure"><img src="/media/{{ figure.path }}" alt="{{ figure.alt(locale) }}" loading="lazy">
+      <figure class="figure"><img src="/media/{{ figure.path_for(q.display_locale(locale) or locale) }}" alt="{{ figure.alt(locale) }}" loading="lazy">
         {% if figure.caption(locale) %}<figcaption>{{ figure.caption(locale) }}</figcaption>{% endif %}
       </figure>
       {% endfor %}

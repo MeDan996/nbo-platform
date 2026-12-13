@@ -1,0 +1,175 @@
+/* The window for editing a figure's picture: a prompt, the picture before and
+   after, "regenerate" and "keep for this version". Nothing is stored until
+   keep, and keeping does not reload the page, so typed text is not lost. */
+(function () {
+  var dialog = document.querySelector("[data-figure-editor]");
+  if (!dialog || !dialog.showModal) return;
+
+  function part(name) { return dialog.querySelector("[data-editor-" + name + "]"); }
+  var before = part("before"), after = part("after"), status = part("status");
+  var generate = part("generate"), keep = part("keep");
+  var from = document.getElementById("figure-from");
+  var prompt = document.getElementById("figure-prompt");
+  var modes = dialog.querySelectorAll("input[name=figure-mode]");
+
+  var figure = null, locale = null;
+  /* Counts requests, so a reply that arrives after the window moved on is dropped. */
+  var ticket = 0;
+
+  function say(text) { status.textContent = text || ""; }
+  function mode() { return dialog.querySelector("input[name=figure-mode]:checked").value; }
+
+  function images(id, loc) {
+    return document.querySelectorAll('img[data-figure="' + id + '"][data-locale="' + loc + '"]');
+  }
+
+  function busy(on) {
+    generate.disabled = on;
+    from.disabled = on;
+    prompt.readOnly = on;
+    Array.prototype.forEach.call(modes, function (radio) { radio.disabled = on; });
+  }
+
+  /* Forget the made picture: it no longer matches what is chosen. */
+  function reset() {
+    ticket += 1;
+    after.hidden = true;
+    after.removeAttribute("src");
+    keep.disabled = true;
+    generate.textContent = dialog.dataset.generate;
+    busy(false);
+    say("");
+    var shown = images(figure, from.value)[0];
+    before.src = shown ? shown.getAttribute("src") : "";
+  }
+
+  function chooseSource() {
+    if (mode() === "change") {
+      from.value = locale;
+    } else if (from.value === locale) {
+      /* Figures mostly come from IBO papers, so English is the likely source. */
+      from.value = locale === "en" ? "ru" : "en";
+    }
+    prompt.placeholder = prompt.getAttribute("data-" + mode() + "-hint");
+    reset();
+  }
+
+  function read(response) {
+    return response.json().then(function (body) {
+      if (!response.ok) throw new Error(body.error || dialog.dataset.failed);
+      return body;
+    });
+  }
+
+  function explain(error) {
+    /* A network fault or a reply that is not JSON has no message of ours. */
+    return error.name === "Error" ? error.message : dialog.dataset.failed;
+  }
+
+  function show(id, loc, url) {
+    Array.prototype.forEach.call(images(id, loc), function (img) { img.src = url; });
+  }
+
+  function strip(id, loc) {
+    return document.querySelector('[data-figure-versions="' + id + '"][data-loc="' + loc + '"]');
+  }
+
+  function mark(list, chosen) {
+    Array.prototype.forEach.call(list.querySelectorAll("[data-version]"), function (button) {
+      button.setAttribute("aria-pressed", button === chosen ? "true" : "false");
+    });
+  }
+
+  /* Add the picture just kept to the saved ones, without reloading the page. */
+  function add(id, loc, url, version) {
+    var list = strip(id, loc);
+    var button = list.querySelector('[data-version="0"]').cloneNode(true);
+    button.setAttribute("data-version", version);
+    button.querySelector("img").src = url;
+    button.querySelector("span").textContent = list.querySelectorAll("[data-version]").length;
+    list.appendChild(button);
+    list.hidden = false;
+    mark(list, button);
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-figure-edit]"), function (button) {
+    button.addEventListener("click", function () {
+      figure = button.getAttribute("data-figure-edit");
+      locale = button.getAttribute("data-loc");
+      part("target").textContent = locale.toUpperCase();
+      from.value = locale;
+      prompt.value = "";
+      modes[0].checked = true;
+      chooseSource();
+      dialog.showModal();
+    });
+  });
+
+  Array.prototype.forEach.call(modes, function (radio) {
+    radio.addEventListener("change", chooseSource);
+  });
+  from.addEventListener("change", reset);
+  part("close").addEventListener("click", function () { dialog.close(); });
+  dialog.addEventListener("close", function () { ticket += 1; });
+
+  generate.addEventListener("click", function () {
+    var mine = ++ticket;
+    busy(true);
+    keep.disabled = true;
+    say(dialog.dataset.working);
+    fetch(dialog.dataset.url + "/" + figure + "/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: mode(), from_locale: from.value, to_locale: locale, prompt: prompt.value })
+    }).then(read).then(function (body) {
+      if (mine !== ticket) return;
+      after.src = body.image;
+      after.hidden = false;
+      generate.textContent = dialog.dataset.regenerate;
+      say(dialog.dataset.done);
+    }).catch(function (error) {
+      if (mine === ticket) say(explain(error));
+    }).then(function () {
+      if (mine !== ticket) return;
+      busy(false);
+      keep.disabled = after.hidden;
+    });
+  });
+
+  keep.addEventListener("click", function () {
+    var id = figure, loc = locale;
+    keep.disabled = true;
+    busy(true);
+    say(dialog.dataset.saving);
+    fetch(after.src).then(function (made) { return made.blob(); }).then(function (blob) {
+      var form = new FormData();
+      form.append("locale", loc);
+      form.append("file", blob, "edit.png");
+      return fetch(dialog.dataset.url + "/" + id + "/keep", { method: "POST", body: form });
+    }).then(read).then(function (body) {
+      show(id, loc, body.url);
+      add(id, loc, body.url, body.version);
+      dialog.close();
+    }).catch(function (error) {
+      say(explain(error));
+      busy(false);
+      keep.disabled = false;
+    });
+  });
+
+  /* A click on a saved picture, or on the original, shows it in that language. */
+  Array.prototype.forEach.call(document.querySelectorAll("[data-figure-versions]"), function (list) {
+    list.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-version]");
+      if (!button || button.getAttribute("aria-pressed") === "true") return;
+      var id = list.getAttribute("data-figure-versions"), loc = list.getAttribute("data-loc");
+      var form = new FormData();
+      form.append("locale", loc);
+      form.append("version", button.getAttribute("data-version"));
+      fetch(dialog.dataset.url + "/" + id + "/use", { method: "POST", body: form })
+        .then(read)
+        .then(function (body) { show(id, loc, body.url); mark(list, button); })
+        .catch(function (error) { window.alert(explain(error)); });
+    });
+  });
+})();

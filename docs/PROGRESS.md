@@ -11,22 +11,29 @@ issue, test and migration figures are out of date.
 
 **State**
 
-- Production (`master`, `ff5061d`) has the change-password screen, the show-password
-  button and the fixes for issues 36-39.
-- `dev` is ahead of `master` by the removal of `railway.json`, the fix for issue 43
-  (formatting toolbar and formatting instructions in the question editor), the
-  translate button for issue 42 and the notes. None of it is **promoted yet**. The
-  `railway.json` removal passed its test on dev: same start command, health check,
-  restart policy and dependency install. Railway stops reading that file on 1 Jan 2027.
-- Issue 42 calls an Azure OpenAI deployment. All model calls go through
+- Production (`master`, `504f0d7`, promoted 13 Dec) has the fixes for issues 36-39,
+  42 (translate button) and 43 (formatting toolbar and instructions in the question
+  editor). `railway.json` is gone; both environments deploy from the settings stored
+  on the Railway service. `dev` is ahead of `master` only by notes.
+- Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
   owner chose Azure OpenAI over Claude on 13 Dec.
-- The button is switched off until `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`
-  (ends in `/openai/v1`) and `AZURE_OPENAI_DEPLOYMENT` are set on the Railway
-  service, in each environment. They are set on dev, where a real translation
-  worked on 13 Dec. **Set them on production before or after promoting.**
-- Issues 42 and 43 are marked Done by migrations; production shows this once promoted.
-- 239 tests pass. One migration head: `f4a5b6c7d8e9`.
+- The button is off unless `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` (ends in
+  `/openai/v1`) and `AZURE_OPENAI_DEPLOYMENT` are set on the Railway service. Dev has
+  them and a real translation worked there. Production got them after it was promoted
+  and was redeployed; nobody has confirmed the button there yet.
+- Issue 44 (edit a figure's picture with a model) is done on `dev`, **not yet in
+  production**. A figure can have its own picture per language
+  (`figure_translations.path`); replaced pictures stay in `media_files`. It needs
+  `AZURE_IMAGE_ENDPOINT` and `AZURE_IMAGE_DEPLOYMENT`, plus `AZURE_IMAGE_API_KEY` or a
+  service principal. Dev has them; production does not, so add them when promoting.
+  On the real model a wide figure kept its proportions and data points. It translates
+  badly on its own, so the text model reads and translates the labels first
+  (`app/services/figure_edit.py`). The result is a redrawn picture, larger than the
+  original: authors should compare it before keeping it.
+- Dev's issue 31 (keep earlier pictures) is done on `dev`: every kept picture is
+  listed under the figure (`figure_versions`) and can be chosen again.
+- 261 tests pass. One migration head: `c7d8e9f0a1b2`.
 
 **Working on the next issues**
 

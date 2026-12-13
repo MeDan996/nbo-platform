@@ -1,6 +1,7 @@
 """Creative mode: authoring questions, reviewing them, and assembling exams."""
 from __future__ import annotations
 
+import base64
 import re
 import secrets
 from pathlib import Path
@@ -15,6 +16,7 @@ from app.db import utcnow
 from app.models.content import (
     Figure,
     FigureTranslation,
+    FigureVersion,
     Question,
     QuestionReview,
     QuestionTranslation,
@@ -36,7 +38,7 @@ from app.models.exam import Exam, ExamQuestion, ExamSection
 from app.models.media import MediaFile
 from app.models.security import AuditLog
 from app.responses import redirect
-from app.services import llm, translation
+from app.services import figure_edit, llm, translation
 from app.services.auth import require_author, require_reviewer
 from app.services.scoring import default_curve, expected_guessing_score, resolve_curve
 from app.services.slugs import unique_exam_slug
@@ -296,10 +298,14 @@ def clone_question(question_id: int, ctx: PageContext = Depends(get_context)):
         )
         ctx.db.add(copy_fig)
         ctx.db.flush()
+        for version in fig.versions:
+            ctx.db.add(FigureVersion(
+                figure_id=copy_fig.id, locale=version.locale, path=version.path,
+            ))
         for tr in fig.translations:
             ctx.db.add(
                 FigureTranslation(
-                    figure_id=copy_fig.id, locale=tr.locale,
+                    figure_id=copy_fig.id, locale=tr.locale, path=tr.path,
                     caption=tr.caption, alt_text=tr.alt_text,
                 )
             )
@@ -331,6 +337,7 @@ def edit_question(question_id: int, ctx: PageContext = Depends(get_context)):
         nav="creative",
         question=question,
         missing_figures=missing_figures,
+        can_edit_images=llm.images_configured(),
         topics=topics,
         question_types=list(QuestionType),
         difficulties=list(Difficulty),
@@ -577,6 +584,142 @@ def delete_figure(question_id: int, figure_id: int, ctx: PageContext = Depends(g
     ctx.db.delete(figure)
     ctx.db.flush()
     return redirect(ctx, f"/creative/questions/{question.id}#figures")
+
+
+# A figure can have a picture per language (issue 44). The editor's window asks
+# for one to be made, shows it next to the old one, and only "keep" stores it.
+class ImageRequest(BaseModel):
+    mode: str
+    from_locale: str
+    to_locale: str
+    prompt: str = ""
+
+
+def _owned_figure(ctx: PageContext, question_id: int, figure_id: int) -> tuple[Question, Figure]:
+    question = _owned_question(ctx, question_id)
+    figure = ctx.db.get(Figure, figure_id)
+    if figure is None or figure.question_id != question.id:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    return question, figure
+
+
+def _figure_translation(ctx: PageContext, figure: Figure, locale: str) -> FigureTranslation:
+    if locale not in settings.locales:
+        raise HTTPException(status_code=400, detail="common.not_found")
+    row = next((t for t in figure.translations if t.locale == locale), None)
+    if row is None:
+        row = FigureTranslation(locale=locale)
+        figure.translations.append(row)
+    return row
+
+
+def _image_bytes(ctx: PageContext, path: str) -> tuple[bytes, str] | None:
+    row = ctx.db.execute(
+        select(MediaFile.data, MediaFile.mime_type).where(MediaFile.path == path)
+    ).first()
+    if row is not None:
+        return bytes(row.data), row.mime_type
+    # Legacy files written to disk before uploads moved into the database.
+    legacy = (UPLOAD_DIR / path).resolve()
+    if UPLOAD_DIR.resolve() in legacy.parents and legacy.is_file():
+        data = legacy.read_bytes()
+        return data, _validate_image(data, legacy.name)
+    return None
+
+
+@router.post("/questions/{question_id}/figures/{figure_id}/generate")
+def generate_figure(
+    question_id: int,
+    figure_id: int,
+    payload: ImageRequest,
+    ctx: PageContext = Depends(get_context),
+):
+    """Make a new picture from the one a language shows. Nothing is stored."""
+    _, figure = _owned_figure(ctx, question_id, figure_id)
+
+    def fail(reason: str, status_code: int):
+        message = ctx.t(f"creative.image.error_{reason}")
+        return JSONResponse({"error": message}, status_code=status_code)
+
+    locales = {payload.from_locale, payload.to_locale}
+    if payload.mode not in ("translate", "change") or not locales <= set(settings.locales):
+        return fail("failed", 400)
+    if payload.mode == "translate" and len(locales) != 2:
+        return fail("same", 400)
+    prompt = payload.prompt.strip()
+    if payload.mode == "change" and not prompt:
+        return fail("no_prompt", 400)
+    if len(prompt) > figure_edit.MAX_PROMPT:
+        return fail("long_prompt", 400)
+    if not llm.images_configured():
+        return fail("not_configured", 503)
+    source = _image_bytes(ctx, figure.path_for(payload.from_locale))
+    if source is None:
+        return fail("missing", 400)
+    data, mime = source
+    if mime not in figure_edit.EDITABLE_TYPES:
+        return fail("type", 400)
+
+    ctx.db.commit()  # do not hold a database transaction open while the model works
+    try:
+        labels = []
+        if payload.mode == "translate" and llm.is_configured():
+            labels = figure_edit.read_labels(
+                data, mime, payload.from_locale, payload.to_locale, prompt
+            )
+        made = llm.edit_image(
+            figure_edit.build_prompt(
+                payload.mode, payload.from_locale, payload.to_locale, prompt, labels
+            ),
+            data,
+            mime,
+        )
+    except llm.LLMError as exc:
+        return fail(exc.reason, 502)
+    return {"image": "data:image/png;base64," + base64.b64encode(made).decode()}
+
+
+@router.post("/questions/{question_id}/figures/{figure_id}/keep")
+async def keep_figure(
+    question_id: int,
+    figure_id: int,
+    ctx: PageContext = Depends(get_context),
+    file: UploadFile = File(...),
+    locale: str = Form(...),
+):
+    """Store the picture the author chose and show it in this language. The ones
+    kept before stay, so the author can go back to them."""
+    question, figure = _owned_figure(ctx, question_id, figure_id)
+    row = _figure_translation(ctx, figure, locale)
+    data = await file.read()
+    mime = _validate_image(data, "edit.png")
+    row.path = f"figures/{question.id}/{secrets.token_hex(8)}.png"
+    ctx.db.add(MediaFile(path=row.path, mime_type=mime, size=len(data), data=data))
+    version = FigureVersion(locale=locale, path=row.path)
+    figure.versions.append(version)
+    ctx.db.flush()
+    return {"url": f"/media/{row.path}", "version": version.id}
+
+
+@router.post("/questions/{question_id}/figures/{figure_id}/use")
+def use_figure_picture(
+    question_id: int,
+    figure_id: int,
+    ctx: PageContext = Depends(get_context),
+    locale: str = Form(...),
+    version: int = Form(0),
+):
+    """Show a kept picture in one language, or with no version the original."""
+    _, figure = _owned_figure(ctx, question_id, figure_id)
+    row = _figure_translation(ctx, figure, locale)
+    path = None
+    if version:
+        path = next((v.path for v in figure.versions_for(locale) if v.id == version), None)
+        if path is None:
+            raise HTTPException(status_code=404, detail="common.not_found")
+    row.path = path
+    ctx.db.flush()
+    return {"url": f"/media/{path or figure.path}"}
 
 
 # --------------------------------------------------------------------------- #
