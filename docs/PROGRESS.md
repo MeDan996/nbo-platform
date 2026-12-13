@@ -23,10 +23,10 @@ issue, test and migration figures are out of date.
   owner chose Azure OpenAI over Claude on 13 Dec.
 - The button is switched off until `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`
   (ends in `/openai/v1`) and `AZURE_OPENAI_DEPLOYMENT` are set on the Railway
-  service, in each environment. It has only been tested against a stand-in.
-  **Issue 42 is not marked Done yet**: after a real translation has worked on dev,
-  add the migration that marks it.
-- 239 tests pass. One migration head: `e3f4a5b6c7d8`.
+  service, in each environment. They are set on dev, where a real translation
+  worked on 13 Dec. **Set them on production before or after promoting.**
+- Issues 42 and 43 are marked Done by migrations; production shows this once promoted.
+- 239 tests pass. One migration head: `f4a5b6c7d8e9`.
 
 **Working on the next issues**
 
