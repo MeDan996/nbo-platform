@@ -500,8 +500,10 @@
 
   {# ---------------------------------------------------------------- actions #}
   <div class="row row-wrap" style="margin:22px 0 8px;justify-content:flex-end">
-    {% if question.status in ('draft', 'changes_requested') %}
-      <a class="btn btn-success" href="/creative/questions/{{ question.id }}/submit">{{ t('creative.submit_review') }}</a>
+    {# Also after it was sent or approved: to add a language or send later edits.
+       It saves first, so what is reviewed is what is on screen. #}
+    {% if question.status != 'retired' %}
+      <button class="btn btn-success" type="submit" form="question-form" name="then" value="submit">{{ t('creative.submit_review') }}</button>
     {% endif %}
     <button class="btn btn-primary" type="submit" form="question-form">{{ t('common.save') }}</button>
   </div>

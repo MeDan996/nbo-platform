@@ -75,6 +75,19 @@ def _assign_section_groups() -> None:
         log.info("Assigned a section group to %d archive questions", changed)
 
 
+def _stamp_resolved_issues() -> None:
+    from app.db import SessionLocal
+    from app.services.issues import stamp_resolved
+
+    try:
+        with SessionLocal() as db:
+            stamp_resolved(db)
+            db.commit()
+    except Exception:
+        # A missing date is no reason to stop the site starting.
+        log.exception("Could not date resolved issues")
+
+
 def _run_migrations() -> None:
     """Apply pending Alembic migrations (idempotent)."""
     from alembic import command
@@ -95,6 +108,7 @@ async def lifespan(_app: FastAPI):
         Base.metadata.create_all(bind=engine)
     else:
         _run_migrations()
+    _stamp_resolved_issues()
     _seed_topics()
     _assign_section_groups()
     _bootstrap_admin()

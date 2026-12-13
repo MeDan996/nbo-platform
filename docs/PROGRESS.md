@@ -11,10 +11,12 @@ issue, test and migration figures are out of date.
 
 **State**
 
-- Production (`master`, `504f0d7`, promoted 13 Dec) has the fixes for issues 36-39,
-  42 (translate button) and 43 (formatting toolbar and instructions in the question
-  editor). `railway.json` is gone; both environments deploy from the settings stored
-  on the Railway service. `dev` is ahead of `master` only by notes.
+- Production (`master`, `6c4eef9`, promoted 13 Dec) has the fixes for issues 36-39,
+  42 (translate button), 43 (formatting toolbar and instructions) and 44 (editing a
+  figure's picture), with every kept picture listed for going back.
+- `dev` also has dev's issues 32 (a question can be sent for review again, which
+  takes an approved one out of practice until it is approved) and 33 (a "What's new"
+  page under Issues, dated by `issues.resolved_at`).
 - Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
   owner chose Azure OpenAI over Claude on 13 Dec.
@@ -22,18 +24,14 @@ issue, test and migration figures are out of date.
   `/openai/v1`) and `AZURE_OPENAI_DEPLOYMENT` are set on the Railway service. Dev has
   them and a real translation worked there. Production got them after it was promoted
   and was redeployed; nobody has confirmed the button there yet.
-- Issue 44 (edit a figure's picture with a model) is done on `dev`, **not yet in
-  production**. A figure can have its own picture per language
-  (`figure_translations.path`); replaced pictures stay in `media_files`. It needs
-  `AZURE_IMAGE_ENDPOINT` and `AZURE_IMAGE_DEPLOYMENT`, plus `AZURE_IMAGE_API_KEY` or a
-  service principal. Dev has them; production does not, so add them when promoting.
-  On the real model a wide figure kept its proportions and data points. It translates
-  badly on its own, so the text model reads and translates the labels first
-  (`app/services/figure_edit.py`). The result is a redrawn picture, larger than the
-  original: authors should compare it before keeping it.
-- Dev's issue 31 (keep earlier pictures) is done on `dev`: every kept picture is
-  listed under the figure (`figure_versions`) and can be chosen again.
-- 261 tests pass. One migration head: `c7d8e9f0a1b2`.
+- Editing figure pictures needs `AZURE_IMAGE_ENDPOINT` and `AZURE_IMAGE_DEPLOYMENT`,
+  plus `AZURE_IMAGE_API_KEY` or a service principal. The image model translates badly
+  on its own, so the text model reads and translates the labels first
+  (`app/services/figure_edit.py`). It redraws the whole picture and can drop small
+  details (it lost a panel number once): authors should compare before keeping.
+- Fixes marked Done by a migration get their date when the site next starts, so new
+  migrations only need to set the status.
+- 273 tests pass. One migration head: `d8e9f0a1b2c3`.
 
 **Working on the next issues**
 
@@ -51,8 +49,6 @@ issue, test and migration figures are out of date.
 **Known follow-ups, not yet in the Issues panel**
 
 - On medium-width screens the header pushes items such as "Log out" off screen.
-- A language added to a question after it was sent for review is not shown to
-  students, and an approved question cannot be sent again.
 - Review error and warning messages are in English only.
 - A local SQLite database made before 30 Nov lacks the new columns. Run migrations
   on it or start a fresh one.

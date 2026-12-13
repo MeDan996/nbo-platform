@@ -1,10 +1,12 @@
 """Issues: bugs, change requests and feature ideas reported by the team."""
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db import Base, EnumType
+from app.db import Base, EnumType, UtcDateTime
 from app.models.enums import IssueStatus, IssueType
 from app.models.user import User
 
@@ -26,6 +28,8 @@ class Issue(Base):
         ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
     reporter: Mapped[User | None] = relationship(lazy="joined")
+    # When the fix went live on this site; empty while the issue is not Done.
+    resolved_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     attachments: Mapped[list["IssueAttachment"]] = relationship(
         back_populates="issue", cascade="all, delete-orphan", lazy="selectin",
         order_by="IssueAttachment.id",

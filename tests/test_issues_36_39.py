@@ -133,7 +133,7 @@ def test_editor_preview_stays_blank_for_an_unwritten_language(client, db):
 
     ky_preview = page.split("(KY)</h2>")[-1].split("(EN)</h2>")[0]
     assert "A in en" not in ky_preview
-    assert f'href="/creative/questions/{question.id}/submit"' in page
+    assert 'name="then" value="submit"' in page
 
 
 # --------------------------------------------------------------------------- #
