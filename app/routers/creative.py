@@ -433,6 +433,8 @@ async def save_question(
         question.status = QuestionStatus.DRAFT
 
     ctx.db.flush()
+    if form.get("then") == "submit":
+        return redirect(ctx, f"/creative/questions/{question.id}/submit")
     return redirect(ctx, f"/creative/questions/{question.id}?saved=1")
 
 

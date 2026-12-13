@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
+{% block title %}{{ t('issues.whats_new') }}{% endblock %}
+{% block content %}
+{% set type_badge = {'bug': 'badge-red', 'change': 'badge-gold', 'feature': 'badge-blue'} %}
+<div class="wrap-narrow page" style="max-width:760px">
+  <a class="text-small" href="/issues">← {{ t('issues.title') }}</a>
+  <h1>{{ t('issues.whats_new') }}</h1>
+  <p class="text-muted">{{ t('issues.whats_new_hint') }}</p>
+
+  {% for issue in issues %}
+  <div class="card" style="margin-bottom:12px">
+    <div class="row row-wrap" style="gap:8px;margin-bottom:8px">
+      <span class="badge {{ type_badge[issue.issue_type.value] }}">{{ t('issues.type.' ~ issue.issue_type.value) }}</span>
+      <span class="mono text-small text-muted">#{{ issue.id }}</span>
+      <span class="spacer"></span>
+      <span class="text-small text-muted">{{ t('issues.deployed') }}: {{ issue.resolved_at | localtime }}</span>
+    </div>
+    <div style="white-space:pre-wrap">{{ issue.description }}</div>
+  </div>
+  {% else %}
+    <div class="card">{{ empty_state(t('issues.whats_new_empty')) }}</div>
+  {% endfor %}
+</div>
+{% endblock %}

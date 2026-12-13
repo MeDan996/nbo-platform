@@ -6,6 +6,12 @@
     <h1 style="font-size:22px">{{ t('creative.submit.title') }}</h1>
     <p class="text-muted">{{ t('creative.submit.hint') }}</p>
 
+    {% if question.status == 'approved' %}
+    <div class="flash flash-warn">{{ t('creative.submit.again_published') }}</div>
+    {% elif question.status == 'in_review' %}
+    <div class="flash flash-warn">{{ t('creative.submit.again_in_review') }}</div>
+    {% endif %}
+
     {% if errors or blocking %}
     <div class="flash flash-error" role="alert">
       <b>{{ t('creative.submit.fix_first') }}</b>

@@ -7,6 +7,7 @@ from pathlib import PurePath
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from sqlalchemy import select
 
+from app.db import utcnow
 from app.models.enums import IssueStatus, IssueType
 from app.models.issue import Issue, IssueAttachment
 from app.responses import redirect
@@ -103,6 +104,18 @@ def list_issues(
         max_mb=MAX_FILE_BYTES // (1024 * 1024),
         filters={"status": status, "type": type},
     )
+
+
+@router.get("/whats-new")
+def whats_new(ctx: PageContext = Depends(get_context)):
+    """Everything resolved, newest deployment first."""
+    _staff(ctx)
+    issues = list(ctx.db.scalars(
+        select(Issue)
+        .where(Issue.status == IssueStatus.DONE)
+        .order_by(Issue.resolved_at.desc().nulls_last(), Issue.id.desc())
+    ))
+    return templates.page(ctx, "issues/whats_new.html", nav="issues", issues=issues)
 
 
 @router.post("")
@@ -225,8 +238,13 @@ def set_status(
     if issue is None:
         raise HTTPException(status_code=404, detail="common.not_found")
     try:
-        issue.status = IssueStatus(status)
+        new = IssueStatus(status)
     except ValueError:
         raise HTTPException(status_code=400, detail="issues.status")
+    if new is not IssueStatus.DONE:
+        issue.resolved_at = None
+    elif issue.status != IssueStatus.DONE:
+        issue.resolved_at = utcnow()
+    issue.status = new
     ctx.db.flush()
     return redirect(ctx, "/issues")
