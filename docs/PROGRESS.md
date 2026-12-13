@@ -31,7 +31,9 @@ issue, test and migration figures are out of date.
   badly on its own, so the text model reads and translates the labels first
   (`app/services/figure_edit.py`). The result is a redrawn picture, larger than the
   original: authors should compare it before keeping it.
-- 259 tests pass. One migration head: `b6c7d8e9f0a1`.
+- Dev's issue 31 (keep earlier pictures) is done on `dev`: every kept picture is
+  listed under the figure (`figure_versions`) and can be chosen again.
+- 261 tests pass. One migration head: `c7d8e9f0a1b2`.
 
 **Working on the next issues**
 

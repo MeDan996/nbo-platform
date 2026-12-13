@@ -286,6 +286,13 @@ class Figure(Base):
         back_populates="figure", cascade="all, delete-orphan", lazy="selectin"
     )
     question: Mapped[Question] = relationship(back_populates="figures")
+    versions: Mapped[list["FigureVersion"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin", order_by="FigureVersion.id"
+    )
+
+    def versions_for(self, locale: str) -> list["FigureVersion"]:
+        """Every picture kept for one language version, oldest first."""
+        return [v for v in self.versions if v.locale == locale]
 
     def own_path(self, locale: str) -> str | None:
         """The picture made for one language version, if it has its own."""
@@ -319,6 +326,17 @@ class FigureTranslation(Base):
     path: Mapped[str | None] = mapped_column(String(300))
 
     figure: Mapped[Figure] = relationship(back_populates="translations")
+
+
+class FigureVersion(Base):
+    """A picture an author kept for one language. `FigureTranslation.path` says
+    which one is shown; the others stay here to go back to."""
+
+    __tablename__ = "figure_versions"
+
+    figure_id: Mapped[int] = mapped_column(ForeignKey("figures.id", ondelete="CASCADE"), index=True)
+    locale: Mapped[str] = mapped_column(String(5))
+    path: Mapped[str] = mapped_column(String(300))
 
 
 class QuestionReview(Base):

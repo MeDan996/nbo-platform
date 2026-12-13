@@ -16,6 +16,7 @@ from app.db import utcnow
 from app.models.content import (
     Figure,
     FigureTranslation,
+    FigureVersion,
     Question,
     QuestionReview,
     QuestionTranslation,
@@ -297,6 +298,10 @@ def clone_question(question_id: int, ctx: PageContext = Depends(get_context)):
         )
         ctx.db.add(copy_fig)
         ctx.db.flush()
+        for version in fig.versions:
+            ctx.db.add(FigureVersion(
+                figure_id=copy_fig.id, locale=version.locale, path=version.path,
+            ))
         for tr in fig.translations:
             ctx.db.add(
                 FigureTranslation(
@@ -682,29 +687,39 @@ async def keep_figure(
     file: UploadFile = File(...),
     locale: str = Form(...),
 ):
-    """Store the picture the author chose as this language's version. The one it
-    replaces stays in the database, as other questions may show it."""
+    """Store the picture the author chose and show it in this language. The ones
+    kept before stay, so the author can go back to them."""
     question, figure = _owned_figure(ctx, question_id, figure_id)
     row = _figure_translation(ctx, figure, locale)
     data = await file.read()
     mime = _validate_image(data, "edit.png")
     row.path = f"figures/{question.id}/{secrets.token_hex(8)}.png"
     ctx.db.add(MediaFile(path=row.path, mime_type=mime, size=len(data), data=data))
+    version = FigureVersion(locale=locale, path=row.path)
+    figure.versions.append(version)
     ctx.db.flush()
-    return {"url": f"/media/{row.path}"}
+    return {"url": f"/media/{row.path}", "version": version.id}
 
 
-@router.post("/questions/{question_id}/figures/{figure_id}/original")
-def use_original_figure(
+@router.post("/questions/{question_id}/figures/{figure_id}/use")
+def use_figure_picture(
     question_id: int,
     figure_id: int,
     ctx: PageContext = Depends(get_context),
     locale: str = Form(...),
+    version: int = Form(0),
 ):
+    """Show a kept picture in one language, or with no version the original."""
     _, figure = _owned_figure(ctx, question_id, figure_id)
-    _figure_translation(ctx, figure, locale).path = None
+    row = _figure_translation(ctx, figure, locale)
+    path = None
+    if version:
+        path = next((v.path for v in figure.versions_for(locale) if v.id == version), None)
+        if path is None:
+            raise HTTPException(status_code=404, detail="common.not_found")
+    row.path = path
     ctx.db.flush()
-    return {"url": f"/media/{figure.path}"}
+    return {"url": f"/media/{path or figure.path}"}
 
 
 # --------------------------------------------------------------------------- #

@@ -66,10 +66,30 @@
     return error.name === "Error" ? error.message : dialog.dataset.failed;
   }
 
-  function show(id, loc, url, own) {
+  function show(id, loc, url) {
     Array.prototype.forEach.call(images(id, loc), function (img) { img.src = url; });
-    var note = document.querySelector('[data-figure-own="' + id + "-" + loc + '"]');
-    if (note) note.hidden = !own;
+  }
+
+  function strip(id, loc) {
+    return document.querySelector('[data-figure-versions="' + id + '"][data-loc="' + loc + '"]');
+  }
+
+  function mark(list, chosen) {
+    Array.prototype.forEach.call(list.querySelectorAll("[data-version]"), function (button) {
+      button.setAttribute("aria-pressed", button === chosen ? "true" : "false");
+    });
+  }
+
+  /* Add the picture just kept to the saved ones, without reloading the page. */
+  function add(id, loc, url, version) {
+    var list = strip(id, loc);
+    var button = list.querySelector('[data-version="0"]').cloneNode(true);
+    button.setAttribute("data-version", version);
+    button.querySelector("img").src = url;
+    button.querySelector("span").textContent = list.querySelectorAll("[data-version]").length;
+    list.appendChild(button);
+    list.hidden = false;
+    mark(list, button);
   }
 
   Array.prototype.forEach.call(document.querySelectorAll("[data-figure-edit]"), function (button) {
@@ -127,7 +147,8 @@
       form.append("file", blob, "edit.png");
       return fetch(dialog.dataset.url + "/" + id + "/keep", { method: "POST", body: form });
     }).then(read).then(function (body) {
-      show(id, loc, body.url, true);
+      show(id, loc, body.url);
+      add(id, loc, body.url, body.version);
       dialog.close();
     }).catch(function (error) {
       say(explain(error));
@@ -136,17 +157,19 @@
     });
   });
 
-  Array.prototype.forEach.call(document.querySelectorAll("[data-figure-original]"), function (button) {
-    button.addEventListener("click", function () {
-      var id = button.getAttribute("data-figure-original"), loc = button.getAttribute("data-loc");
+  /* A click on a saved picture, or on the original, shows it in that language. */
+  Array.prototype.forEach.call(document.querySelectorAll("[data-figure-versions]"), function (list) {
+    list.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-version]");
+      if (!button || button.getAttribute("aria-pressed") === "true") return;
+      var id = list.getAttribute("data-figure-versions"), loc = list.getAttribute("data-loc");
       var form = new FormData();
       form.append("locale", loc);
-      button.disabled = true;
-      fetch(dialog.dataset.url + "/" + id + "/original", { method: "POST", body: form })
+      form.append("version", button.getAttribute("data-version"));
+      fetch(dialog.dataset.url + "/" + id + "/use", { method: "POST", body: form })
         .then(read)
-        .then(function (body) { show(id, loc, body.url, false); })
-        .catch(function (error) { window.alert(explain(error)); })
-        .then(function () { button.disabled = false; });
+        .then(function (body) { show(id, loc, body.url); mark(list, button); })
+        .catch(function (error) { window.alert(explain(error)); });
     });
   });
 })();

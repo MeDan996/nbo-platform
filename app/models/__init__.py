@@ -24,6 +24,7 @@ from app.models.attempt import Attempt, AttemptAnswer, AttemptEvent
 from app.models.content import (
     Figure,
     FigureTranslation,
+    FigureVersion,
     Question,
     QuestionReview,
     QuestionTranslation,
@@ -91,6 +92,7 @@ __all__ = [
     "ExamStatus",
     "Figure",
     "FigureTranslation",
+    "FigureVersion",
     "FlagSeverity",
     "FlagStatus",
     "IboAnswer",

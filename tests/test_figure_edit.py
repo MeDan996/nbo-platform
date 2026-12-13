@@ -191,14 +191,44 @@ def test_the_next_edit_starts_from_the_picture_that_language_shows(client, monke
     assert sent["image"][1] == NEW
 
 
-def test_going_back_to_the_original(client, db, made):
-    keep(client, made)
+def use(client, made, version, locale="ru"):
+    return client.post(f"{made.base}/use?lang=en", data={"locale": locale, "version": version})
 
-    response = client.post(f"{made.base}/original?lang=en", data={"locale": "ru"})
 
-    db.refresh(made.figure)
+def test_going_back_to_the_original_keeps_what_was_made(client, db, made):
+    first = keep(client, made).json()
+
+    response = use(client, made, 0)
+
+    db.expire_all()
     assert response.json() == {"url": "/media/" + made.figure.path}
     assert made.figure.path_for("ru") == made.figure.path
+    page = client.get(f"/creative/questions/{made.question.id}?lang=en").text
+    assert f'data-version="{first["version"]}"' in page and first["url"] in page
+
+    assert use(client, made, first["version"]).json() == {"url": first["url"]}
+    db.expire_all()
+    assert "/media/" + made.figure.path_for("ru") == first["url"]
+
+
+def test_every_kept_picture_can_be_chosen_again(client, db, made):
+    first = keep(client, made).json()
+    second = keep(client, made, data=OLD + b" again").json()
+
+    db.expire_all()
+    assert [v.id for v in made.figure.versions_for("ru")] == [first["version"], second["version"]]
+    assert "/media/" + made.figure.path_for("ru") == second["url"]
+    assert use(client, made, first["version"]).status_code == 200
+    db.expire_all()
+    assert "/media/" + made.figure.path_for("ru") == first["url"]
+
+
+def test_a_picture_of_another_language_cannot_be_chosen(client, db, made):
+    russian = keep(client, made).json()
+
+    assert use(client, made, russian["version"], locale="en").status_code == 404
+    db.expire_all()
+    assert made.figure.own_path("en") is None
 
 
 def test_only_an_image_can_be_kept(client, db, made):
@@ -216,6 +246,7 @@ def test_a_copy_of_the_question_keeps_each_languages_picture(client, db, made):
 
     copy = db.scalar(select(Question).where(Question.id != made.question.id))
     assert [f.path_for("ru") for f in copy.figures] == [made.figure.path_for("ru")]
+    assert [v.path for v in copy.figures[0].versions] == [made.figure.path_for("ru")]
 
 
 def test_only_people_who_may_edit_the_question_can_use_it(client, db, monkeypatch, made):
@@ -224,7 +255,7 @@ def test_only_people_who_may_edit_the_question_can_use_it(client, db, monkeypatc
         sign_in(client, user)
         assert generate(client, made).status_code == 403
         assert keep(client, made).status_code == 403
-        assert client.post(f"{made.base}/original", data={"locale": "ru"}).status_code == 403
+        assert use(client, made, 0).status_code == 403
     assert not sent
 
 
