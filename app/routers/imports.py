@@ -13,11 +13,12 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from sqlalchemy import func, select
 from starlette.datastructures import FormData
 
-from app.archive.sections import GROUP_SLUGS
+from app.archive.olympiads import IBO
+from app.archive.sections import GROUP_SLUGS, canonical_paper
 from app.db import utcnow
 from app.models.archive import IboQuestion, Olympiad
 from app.models.enums import FileRole, ImportQuestionStatus, ImportStatus, Role, TaskKind, TaskStatus
-from app.models.imports import ImportFile, ImportJob, ImportQuestion, ImportTask
+from app.models.imports import ImportFile, ImportJob, ImportPicture, ImportQuestion, ImportTask
 from app.models.security import AuditLog
 from app.responses import redirect
 from app.routers.creative import _staff
@@ -25,14 +26,17 @@ from app.routers.issues import _clean_filename
 from app.services import llm, markup
 from app.services.archive_templates import rich_to_markdown, table_to_markdown
 from app.services.imports import assemble, readers, worker
+from app.services.imports.documents import as_png
 from app.services.imports.extract import ITEM_TYPES
-from app.services.imports.publish import paper_of, publish
+from app.services.imports.pictures import figure_png
+from app.services.imports.publish import find_in_archive, paper_of, publish
 from app.templating import PageContext, get_context, templates
 
 router = APIRouter(prefix="/creative/imports", tags=["imports"])
 
-MAX_FILES = 10
+MAX_FILES = 30  # photos come one page at a time
 MAX_FILE_MB = 25
+MAX_PICTURE_MB = 10
 WORKING = (ImportStatus.PLANNING, ImportStatus.EXTRACTING, ImportStatus.SUGGESTING)
 SHOWN_PAGES = 4
 
@@ -123,26 +127,46 @@ def upload(
         return fail("no_file")
     if len(chosen) > MAX_FILES:
         return fail("too_many")
-    rows = []
-    for upload_ in chosen:
+    rows, photos = [], []
+    for upload_ in sorted(chosen, key=lambda f: f.filename):  # photos in the order of their names
         name = _clean_filename(upload_.filename)
         data = upload_.file.read(MAX_FILE_MB * 1024 * 1024 + 1)
         if len(data) > MAX_FILE_MB * 1024 * 1024:
             return fail("too_large", name)
         try:
             kind = readers.kind_of(name)
-            pages = readers.count_pages(kind, data)
+            if kind == "image":
+                readers.photos_to_pdf([data])  # to name the file that is broken
+                photos.append((name, data))
+            else:
+                rows.append(_new_file(name, kind, data))
         except readers.UnreadableFile as exc:
             return fail(exc.reason, name)
-        rows.append(ImportFile(filename=name, kind=kind, sha256=hashlib.sha256(data).hexdigest(),
-                               size=len(data), data=data, page_count=pages))
-    job = ImportJob(uploader_id=user.id, title=", ".join(r.filename for r in rows)[:200],
-                    notes=notes.strip()[:2000] or None, files=rows, tasks=[ImportTask(kind=TaskKind.PLAN)])
+    if photos:
+        # Photos of one paper are its pages, so a question may run from one to the next.
+        name = photos[0][0] + (f" (+{len(photos) - 1})" if len(photos) > 1 else "")
+        rows.append(_new_file(name[:255], "pdf", readers.photos_to_pdf([data for _, data in photos])))
+    files = [file for file, _ in rows]
+    job = ImportJob(uploader_id=user.id, title=", ".join(f.filename for f in files)[:200],
+                    notes=notes.strip()[:2000] or None, files=files, tasks=[ImportTask(kind=TaskKind.PLAN)])
     ctx.db.add(job)
     ctx.db.flush()
+    for file, pictures in rows:
+        for number, png in enumerate(pictures, 1):
+            ctx.db.add(ImportPicture(job_id=job.id, file_id=file.id, number=number, data=png))
     response = redirect(ctx, f"/creative/imports/{job.id}")
     worker.wake()
     return response
+
+
+def _new_file(name: str, kind: str, data: bytes) -> tuple[ImportFile, list[bytes]]:
+    file = ImportFile(filename=name, kind=kind, sha256=hashlib.sha256(data).hexdigest(), size=len(data), data=data)
+    if kind == "pdf":
+        file.page_count = readers.count_pages(data)
+        return file, []
+    document = readers.read_blocks(kind, data)
+    file.page_count, file.blocks, file.outline = len(document.blocks), document.blocks, document.outline or None
+    return file, document.pictures
 
 
 def _job_page(ctx: PageContext, job: ImportJob, status_code: int = 200, **extra):
@@ -197,8 +221,12 @@ def confirm_plan(job_id: int, form: FormData = Depends(_form), ctx: PageContext 
     job.paper_code = " ".join(str(form.get("paper_code") or "").split())[:40] or None
     job.language = str(form.get("language") or "").strip().lower()[:5] or None
     job.expected_questions = number("expected_questions") or None
+    job.is_collection = form.get("is_collection") == "1"
+    job.sources = _sources(ctx, job, form) if job.is_collection else None
     job.notes = str(form.get("notes") or "").strip()[:2000] or None
     for file in job.files:
+        answers = number(f"answers_from__{file.id}")
+        file.answers_from = answers if 1 < answers <= file.page_count else None
         role = str(form.get(f"role__{file.id}") or "")
         if role in {r.value for r in FileRole}:
             file.role = FileRole(role)
@@ -210,7 +238,7 @@ def confirm_plan(job_id: int, form: FormData = Depends(_form), ctx: PageContext 
         error = "year"
     elif not any(f.role is FileRole.QUESTIONS for f in job.files):
         error = "no_questions_file"
-    else:
+    elif not job.is_collection:
         exam = paper_of(ctx.db, job)
         if exam and ctx.db.scalar(select(func.count(IboQuestion.id)).where(IboQuestion.exam_id == exam.id)):
             error = "already_there"
@@ -222,6 +250,28 @@ def confirm_plan(job_id: int, form: FormData = Depends(_form), ctx: PageContext 
     response = redirect(ctx, f"/creative/imports/{job.id}")
     worker.wake()
     return response
+
+
+def _sources(ctx: PageContext, job: ImportJob, form: FormData) -> list[dict]:
+    """What the names in a collection stand for, as the person confirmed it."""
+    out = []
+    for n, seen in enumerate((job.plan or {}).get("sources") or []):
+        chosen = str(form.get(f"source__{n}") or "")
+        olympiad = None
+        if chosen == "new" and ctx.user.can(Role.REVIEWER):
+            code = " ".join(seen["printed"].split())[:20]
+            olympiad = ctx.db.scalars(select(Olympiad).where(func.lower(Olympiad.code) == code.lower())).first()
+            if olympiad is None:
+                olympiad = Olympiad(code=code, name=(seen["name"] or code)[:200])
+                ctx.db.add(olympiad)
+                ctx.db.flush()
+        elif chosen.isdigit():
+            olympiad = ctx.db.get(Olympiad, int(chosen))
+        papers = {p["mark"]: " ".join(str(form.get(f"source__{n}__paper__{m}") or p["mark"]).split())[:40]
+                  for m, p in enumerate(seen["papers"])}
+        out.append({"printed": seen["printed"], "olympiad_id": olympiad and olympiad.id,
+                    "code": olympiad.code if olympiad else "", "papers": papers})
+    return out
 
 
 @router.post("/{job_id}/retry")
@@ -293,13 +343,26 @@ def page_picture(job_id: int, file_id: int, number: int, ctx: PageContext = Depe
     return _png(readers.page_picture(file.data, number))
 
 
+@router.get("/{job_id}/files/{file_id}/pictures/{number}.png")
+def block_picture(job_id: int, file_id: int, number: int, ctx: PageContext = Depends(get_context)):
+    job = _job(ctx, job_id)
+    data = ctx.db.scalar(select(ImportPicture.data).where(
+        ImportPicture.job_id == job.id, ImportPicture.file_id == file_id, ImportPicture.number == number))
+    if data is None:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    return _png(bytes(data))
+
+
 @router.get("/{job_id}/questions/{question_id}/figures/{index}.png")
 def figure_picture(job_id: int, question_id: int, index: int, ctx: PageContext = Depends(get_context)):
     row = _question(ctx, _job(ctx, job_id), question_id)
     stem = row.data["stem"]
-    if not 0 <= index < len(stem) or stem[index]["kind"] != "figure" or row.file is None:
+    png = None
+    if 0 <= index < len(stem) and stem[index]["kind"] == "figure":
+        png = figure_png(ctx.db, row, stem[index])
+    if png is None:
         raise HTTPException(status_code=404, detail="common.not_found")
-    return _png(readers.crop_figure(row.file.data, stem[index]["page"], stem[index]["box"])[0])
+    return _png(png)
 
 
 # --------------------------------------------------------------------------- #
@@ -325,11 +388,12 @@ def question_page(job_id: int, question_id: int, ctx: PageContext = Depends(get_
         if file.kind == "pdf":
             pages = [n for n in numbers if 1 <= n <= file.page_count]
         else:
-            blocks = readers.read_pages(file.kind, file.data, numbers[0], numbers[-1])
+            blocks = worker.pages_of_file(file, numbers[0], numbers[-1])
     return templates.page(
         ctx, "creative/imports/question.html", nav="creative", job=job, row=row, q=data, pages=pages, blocks=blocks,
         editable=_edits(ctx, job) and row.status is ImportQuestionStatus.WAITING, decides=_decides(ctx, job),
-        types=ITEM_TYPES, sections=GROUP_SLUGS, number=at + 1, total=len(ids),
+        olympiads=list(ctx.db.scalars(select(Olympiad).order_by(Olympiad.code))) if job.is_collection else [],
+        plain=assemble.to_plain, types=ITEM_TYPES, sections=GROUP_SLUGS, number=at + 1, total=len(ids),
         prev_id=ids[at - 1] if at else None, next_id=ids[at + 1] if at + 1 < len(ids) else None,
         rich=lambda text: markup.render(rich_to_markdown(assemble.to_rich(text))),
         table=lambda rows: markup.render(table_to_markdown(
@@ -358,15 +422,28 @@ def save_question(
     _require(_edits(ctx, job))
     if row.status is not ImportQuestionStatus.WAITING:
         raise HTTPException(status_code=409, detail="import.error.moved_on")
-    row.data = _from_form(row.data, form, may_confirm=_decides(ctx, job),
-                          pages=row.file.page_count if row.file and row.file.kind == "pdf" else 0)
+    added = {}
+    for name in ("stem__new__file", *(f"stem__{n}__file" for n in range(len(row.data["stem"])))):
+        try:
+            picture = _added_picture(ctx, job, form.get(name))
+        except ValueError:
+            return redirect(ctx, here + "?bad_picture=1")
+        if picture:
+            added[name] = {"kind": "figure", "added": picture}
+    data = _from_form(row.data, form, may_confirm=_decides(ctx, job), added=added,
+                      pages=row.file.page_count if row.file and row.file.kind == "pdf" else 0)
+    if job.is_collection:
+        data["source"] = _source_from_form(ctx, form, row.data.get("source"))
+        data["in_archive"] = find_in_archive(ctx.db, job, data)
+    row.data = data
     _refresh_checks(job)
     if action not in ("approve", "reject"):
         return redirect(ctx, here + "?saved=1")
 
     _require(_decides(ctx, job))
     if action == "approve":
-        if any(w["code"] in ("no_text", "no_items", "few_options", "same_labels", "bad_answer") for w in row.warnings):
+        if any(w["code"] in ("no_text", "no_items", "few_options", "same_labels", "bad_answer",
+                             "in_archive", "source_unclear", "picture_missing") for w in row.warnings):
             return redirect(ctx, here + "?blocked=1")
         archived = publish(ctx.db, row)
         row.archive_question_id = archived.id
@@ -395,6 +472,41 @@ def _refresh_checks(job: ImportJob) -> None:
             question.warnings = assemble.check(data)
 
 
+def _added_picture(ctx: PageContext, job: ImportJob, upload_) -> int | None:
+    """Store a picture chosen in the review form. Raises ValueError if it is not one."""
+    if not getattr(upload_, "filename", None):
+        return None
+    data = upload_.file.read(MAX_PICTURE_MB * 1024 * 1024 + 1)
+    if len(data) > MAX_PICTURE_MB * 1024 * 1024:
+        raise ValueError("too large")
+    try:
+        png = as_png(data)
+    except Exception as exc:  # pymupdf raises several unrelated types
+        raise ValueError("not a picture") from exc
+    row = ImportPicture(job_id=job.id, number=0, data=png)
+    ctx.db.add(row)
+    ctx.db.flush()
+    return row.id
+
+
+def _source_from_form(ctx: PageContext, form, old: dict | None) -> dict | None:
+    """The question's own source. No olympiad means that it has none."""
+    chosen = str(form.get("source_olympiad") or "")
+    if chosen == "unclear":
+        return old
+    olympiad = ctx.db.get(Olympiad, int(chosen)) if chosen.isdigit() else None
+    if olympiad is None:
+        return None
+    year = str(form.get("source_year") or "").strip()
+    paper = " ".join(str(form.get("source_paper") or "").split())[:40] or "Main"
+    number = str(form.get("source_number") or "").strip()
+    printed = (old or {}).get("printed") or ""
+    valid = year.isdigit() and 1950 <= int(year) <= 2100
+    return {"printed": printed, "olympiad_id": olympiad.id if valid else None, "year": int(year) if valid else None,
+            "paper": canonical_paper(paper) if olympiad.code == IBO else paper,
+            "number": number.lstrip("0") if number.isdigit() and len(number) < 6 else ""}
+
+
 def _drawn_figure(form, name: str, pages: int) -> dict | None:
     """A frame drawn on a page: "page,left,top,right,bottom" (see import-crop.js)."""
     parts = str(form.get(name) or "").split(",")
@@ -406,7 +518,7 @@ def _drawn_figure(form, name: str, pages: int) -> dict | None:
     return {"kind": "figure", "page": page, "box": box}
 
 
-def _from_form(old: dict, form, may_confirm: bool, pages: int) -> dict:
+def _from_form(old: dict, form, may_confirm: bool, pages: int, added: dict[str, dict]) -> dict:
     def text(name: str) -> str:
         return assemble.tidy(str(form.get(name) or ""))
 
@@ -424,12 +536,12 @@ def _from_form(old: dict, form, may_confirm: bool, pages: int) -> dict:
             if not block["rows"]:
                 continue
         else:
-            block = _drawn_figure(form, f"stem__{n}__box", pages) or block
+            block = added.get(f"stem__{n}__file") or _drawn_figure(form, f"stem__{n}__box", pages) or block
         stem.append(block)
     if text("stem__new"):
         stem.append({"kind": "text", "text": text("stem__new")})
 
-    figure = _drawn_figure(form, "stem__new__box", pages)
+    figure = added.get("stem__new__file") or _drawn_figure(form, "stem__new__box", pages)
     if figure:
         stem.append(figure)
 
@@ -454,10 +566,12 @@ def _from_form(old: dict, form, may_confirm: bool, pages: int) -> dict:
             item["source"] = "person"
         items.append(item)
 
+    language = text("language").lower()
     points = text("points").replace(",", ".")
     section = str(form.get("section") or "")
     return {
-        **old, "part": text("part")[:40], "number": text("number")[:20], "stem": stem, "items": items,
+        **old, "language": language if language.isalpha() and len(language) == 2 else old.get("language"),
+        "part": text("part")[:40], "number": text("number")[:20], "stem": stem, "items": items,
         "section": section if section in GROUP_SLUGS else "", "explanation": text("explanation"),
         "points": float(points) if points.replace(".", "", 1).isdigit() else None,
     }

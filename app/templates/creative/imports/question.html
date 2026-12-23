@@ -32,17 +32,20 @@
   </div>
   {% if request.query_params.get('saved') %}<div class="flash flash-success">{{ t('import.saved') }}</div>{% endif %}
   {% if request.query_params.get('blocked') %}<div class="flash flash-error" role="alert">{{ t('import.blocked') }}</div>{% endif %}
+  {% if request.query_params.get('bad_picture') %}<div class="flash flash-error" role="alert">{{ t('import.error.bad_picture') }}</div>{% endif %}
   {% if row.warnings and row.status.value == 'waiting' %}<div class="row row-wrap" style="gap:6px;margin-bottom:14px">{% for w in row.warnings %}{{ warning(w, t) }}{% endfor %}</div>{% endif %}
 
   <div class="imp">
     <div class="imp-source card">
       <h2 style="font-size:16px">{{ t('import.source') }}{% if row.file %} · <span class="text-muted">{{ row.file.filename }}</span>{% endif %}</h2>
       {% for n in pages %}<div data-page="{{ n }}"><img draggable="false" src="/creative/imports/{{ job.id }}/files/{{ row.file_id }}/pages/{{ n }}.png" alt="{{ t('archive.page') }} {{ n }}"></div>{% endfor %}
-      {% for b in blocks %}<pre>{{ b.text }}</pre>{% endfor %}
+      {% for b in blocks %}<pre>{{ plain(b.text) }}</pre>
+        {% for n in b.pictures %}<figure style="margin:0 0 10px"><figcaption class="text-small text-muted">[picture {{ n }}]</figcaption>
+          <img loading="lazy" src="/creative/imports/{{ job.id }}/files/{{ row.file_id }}/pictures/{{ n }}.png" alt="[picture {{ n }}]"></figure>{% endfor %}{% endfor %}
     </div>
 
     {% if editable %}
-    <form method="post" action="{{ base ~ row.id }}">
+    <form method="post" action="{{ base ~ row.id }}" enctype="multipart/form-data">
       <div class="card">
         <div class="grid grid-2">
           <div class="field"><label for="part">{{ t('import.part') }}</label><input id="part" name="part" maxlength="40" value="{{ q.part }}"></div>
@@ -51,7 +54,32 @@
             <select id="section" name="section"><option value="">—</option>
               {% for s in sections %}<option value="{{ s }}" {{ 'selected' if q.section == s }}>{{ t('archive.group.' ~ s) }}</option>{% endfor %}</select></div>
           <div class="field"><label for="points">{{ t('import.points') }}</label><input id="points" name="points" value="{{ q.points or '' }}"></div>
+          <div class="field"><label for="language">{{ t('common.language') }}</label>
+            {% set lang = q.language or job.language %}
+            <select id="language" name="language">
+              {% for loc in locales %}<option value="{{ loc.code }}" {{ 'selected' if loc.code == lang }}>{{ loc.name }}</option>{% endfor %}
+              {% if lang not in (locales | map(attribute='code') | list) %}<option value="{{ lang }}" selected>{{ lang }}</option>{% endif %}
+            </select></div>
         </div>
+        {% if job.is_collection %}
+        {% set src = q.source or {} %}
+        <div class="imp-block">
+          <div class="row-between"><b>{{ t('import.own_source') }}</b>
+            {% if src.printed %}<span class="text-small text-muted mono">{{ src.printed }}</span>{% endif %}</div>
+          <div class="grid grid-2" style="margin-top:8px">
+            <div class="field"><label for="source_olympiad">{{ t('archive.olympiad') }}</label>
+              <select id="source_olympiad" name="source_olympiad">
+                <option value="">{{ t('import.source_default', name=job.title) }}</option>
+                {% if q.source and not src.olympiad_id %}<option value="unclear" selected>?</option>{% endif %}
+                {% for o in olympiads %}<option value="{{ o.id }}" {{ 'selected' if o.id == src.olympiad_id }}>{{ o.code }}</option>{% endfor %}
+              </select></div>
+            <div class="field"><label for="source_year">{{ t('archive.year') }}</label><input id="source_year" name="source_year" value="{{ src.year or '' }}"></div>
+            <div class="field"><label for="source_paper">{{ t('archive.paper') }}</label><input id="source_paper" name="source_paper" maxlength="40" value="{{ src.paper or '' }}"></div>
+            <div class="field"><label for="source_number">{{ t('import.number') }}</label><input id="source_number" name="source_number" value="{{ src.number or '' }}"></div>
+          </div>
+          {% if q.in_archive %}<a class="text-small" href="/creative/archive/{{ q.in_archive }}" target="_blank" rel="noopener">{{ t('import.see_same') }}</a>{% endif %}
+        </div>
+        {% endif %}
 
         <h2 style="font-size:16px">{{ t('creative.stem') }}</h2>
         <p class="field-hint" style="margin-top:0">{{ t('import.tags_hint') }}</p>
@@ -65,15 +93,22 @@
 {% endfor %}</textarea>
               <div class="field-hint">{{ t('import.table_hint') }}</div>
             {% else %}
-              <img src="{{ base ~ row.id }}/figures/{{ n }}.png?v={{ b.box | join('-') }}" alt="{{ t('import.figure') }}">
-              <input type="hidden" id="box-{{ n }}" name="stem__{{ n }}__box">
-              <button class="btn btn-sm btn-outline" type="button" data-crop="box-{{ n }}" data-done="{{ t('import.crop_done') }}">{{ t('import.crop') }}</button>
+              {% if b.missing %}<div class="flash flash-warn">{{ t('import.warning.picture_missing') }}</div>
+              {% else %}<img src="{{ base ~ row.id }}/figures/{{ n }}.png?v={{ (b.box or [b.picture or b.added]) | join('-') }}" alt="{{ t('import.figure') }}">{% endif %}
+              {% if b.written %}<div class="field-hint">{{ t('import.warning.picture_labels') }}: {{ b.written }}</div>{% endif %}
+              <div class="row row-wrap" style="gap:8px;margin-top:8px">
+              {% if pages %}<input type="hidden" id="box-{{ n }}" name="stem__{{ n }}__box">
+              <button class="btn btn-sm btn-outline" type="button" data-crop="box-{{ n }}" data-done="{{ t('import.crop_done') }}">{{ t('import.crop') }}</button>{% endif %}
+              <label class="text-small">{{ t('import.replace_picture') }}
+                <input type="file" name="stem__{{ n }}__file" accept="image/png,image/jpeg,image/webp"></label></div>
             {% endif %}
             <label class="checkbox text-small" style="margin-top:8px"><input type="checkbox" name="stem__{{ n }}__remove" value="1"> {{ t('import.remove') }}</label>
           </div>
         {% endfor %}
         <details><summary class="text-small">{{ t('import.add_text') }}</summary>
           <textarea name="stem__new" rows="3" aria-label="{{ t('import.add_text') }}"></textarea></details>
+        <div style="margin-top:12px"><label class="text-small">{{ t('import.upload_figure') }}
+          <input type="file" name="stem__new__file" accept="image/png,image/jpeg,image/webp"></label></div>
         {% if pages %}
         <div style="margin-top:12px"><input type="hidden" id="box-new" name="stem__new__box">
           <button class="btn btn-sm btn-outline" type="button" data-crop="box-new" data-done="{{ t('import.crop_done') }}">{{ t('import.add_figure') }}</button>
@@ -127,7 +162,7 @@
         {% for b in q.stem %}
           {% if b.kind == 'text' %}{{ rich(b.text) | safe }}
           {% elif b.kind == 'table' %}{{ table(b.rows) | safe }}
-          {% else %}<img src="{{ base ~ row.id }}/figures/{{ loop.index0 }}.png" alt="{{ t('import.figure') }}" style="max-width:100%">{% endif %}
+          {% elif not b.missing %}<img src="{{ base ~ row.id }}/figures/{{ loop.index0 }}.png" alt="{{ t('import.figure') }}" style="max-width:100%">{% endif %}
         {% endfor %}
         {% for item in q['items'] %}
           <div class="imp-block" style="margin-top:12px">
@@ -152,5 +187,26 @@
 {% endblock %}
 
 {% block scripts %}
+{% if blocks and q.number %}
+<script>
+  /* A block holds several questions: go to this one. */
+  (function () {
+    var number = {{ q.number | tojson }};
+    document.querySelectorAll(".imp-source pre").forEach(function (pre) {
+      var text = pre.firstChild, at = -1;
+      ["] " + number + ") ", "\n" + number + ") ", "\n" + number + ". "].forEach(function (mark) {
+        if (at < 0 && text) at = text.data.indexOf(mark) + (text.data.indexOf(mark) < 0 ? 0 : mark.indexOf(number));
+      });
+      if (at < 0 || document.querySelector(".imp-source mark")) return;
+      var mark = document.createElement("mark");
+      mark.appendChild(text.splitText(at));
+      pre.appendChild(mark);
+      mark.after(mark.firstChild.splitText(number.length));
+      var box = pre.closest(".imp-source");
+      box.scrollTop += mark.getBoundingClientRect().top - box.getBoundingClientRect().top - 40;
+    });
+  })();
+</script>
+{% endif %}
 {% if editable and pages %}<script src="{{ asset('static/js/import-crop.js') }}"></script>{% endif %}
 {% endblock %}

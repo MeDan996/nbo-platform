@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% from "creative/imports/_status.html" import job_badge, warning, decision %}
 {% block title %}{{ job.title }}{% endblock %}
-{% block head %}{% if working %}<meta http-equiv="refresh" content="8">{% endif %}{% endblock %}
+{% block head %}
+<style>form:has([name=is_collection][value=""]:checked) .only-collection { display:none; }</style>
+{% if working %}<meta http-equiv="refresh" content="8">{% endif %}{% endblock %}
 {% block content %}
 {% set st = job.status.value %}
 <div class="wrap page">
@@ -46,8 +48,35 @@
     <h2 style="font-size:18px">{{ t('import.plan') }}</h2>
     <p class="text-muted">{{ t('import.plan_hint') }}</p>
     {% if plan.remarks %}<div class="flash flash-warn">{{ plan.remarks }}</div>{% endif %}
-    {% if not known %}<div class="flash flash-warn">{{ t('import.unknown_olympiad', name=plan.olympiad_name or '?') }}
+    {% if not known and not plan.is_collection %}<div class="flash flash-warn">{{ t('import.unknown_olympiad', name=plan.olympiad_name or '?') }}
       {% if user.can('reviewer') %}<a href="/creative/archive/olympiads">{{ t('olympiads.add') }}</a>{% endif %}</div>{% endif %}
+    {% set collection = job.is_collection if error else plan.is_collection %}
+    <fieldset style="border:0;padding:0;margin:14px 0 0">
+      <label class="checkbox" style="margin-bottom:6px"><input type="radio" name="is_collection" value="" {{ 'checked' if not collection }}> <span>{{ t('import.one_paper') }}</span></label>
+      <label class="checkbox"><input type="radio" name="is_collection" value="1" {{ 'checked' if collection }}> <span>{{ t('import.collection') }}</span></label>
+    </fieldset>
+    {% if plan.sources %}
+    <div class="only-collection" style="margin-top:14px">
+      <h3 style="font-size:16px">{{ t('import.sources') }}</h3>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>{{ t('import.source_name') }}</th><th>{{ t('archive.olympiad') }}</th><th>{{ t('import.source_papers') }}</th></tr></thead>
+        <tbody>{% for s in plan.sources %}
+          {% set n = loop.index0 %}
+          {% set match = (olympiads | selectattr('code', 'equalto', s.olympiad) | map(attribute='id') | first) %}
+          {% set chosen = job.sources[n].olympiad_id if error and job.sources else match %}
+          <tr><td><b>{{ s.printed }}</b><div class="text-small text-muted">{{ s.name }}</div></td>
+            <td><select name="source__{{ n }}" aria-label="{{ t('archive.olympiad') }}: {{ s.printed }}">
+              <option value="">{{ t('import.source_none') }}</option>
+              {% for o in olympiads %}<option value="{{ o.id }}" {{ 'selected' if o.id == chosen }}>{{ o.code }} · {{ o.name }}</option>{% endfor %}
+              {% if user.can('reviewer') and not match %}<option value="new" {{ 'selected' if not chosen }}>+ {{ t('import.source_new', name=s.printed) }}</option>{% endif %}
+            </select></td>
+            <td>{% for p in s.papers %}<label class="row" style="gap:8px;margin-bottom:4px"><span class="mono">{{ p.mark }}</span>
+              <input name="source__{{ n }}__paper__{{ loop.index0 }}" maxlength="40" value="{{ job.sources[n].papers[p.mark] if error and job.sources else (p.meaning or p.mark) }}" style="width:auto"></label>{% endfor %}</td></tr>
+        {% endfor %}</tbody></table></div>
+      <h3 style="font-size:16px;margin-top:16px">{{ t('import.no_source') }}</h3>
+      <p class="text-small text-muted" style="margin:0">{{ t('import.no_source_hint') }}</p>
+    </div>
+    {% endif %}
     <div class="grid grid-3" style="margin-top:14px">
       <div class="field"><label for="olympiad_id">{{ t('archive.olympiad') }}</label>
         <select id="olympiad_id" name="olympiad_id" required>
@@ -68,15 +97,19 @@
         <input id="expected_questions" name="expected_questions" type="number" min="0" max="9999" value="{{ job.expected_questions or plan.expected_questions or '' }}"></div>
     </div>
     <div class="table-wrap"><table class="data">
-      <thead><tr><th>{{ t('import.file') }}</th><th class="num">{{ t('import.pages') }}</th><th>{{ t('import.contents') }}</th><th>{{ t('import.role') }}</th></tr></thead>
+      <thead><tr><th>{{ t('import.file') }}</th><th class="num">{{ t('import.pages') }}</th><th>{{ t('import.contents') }}</th><th>{{ t('import.role') }}</th><th>{{ t('import.answers_from') }}</th></tr></thead>
       <tbody>{% for f in job.files %}
         {% set seen = (plan.files | selectattr('file', 'equalto', loop.index) | first) %}
         <tr><td>{{ f.filename }}</td><td class="num">{{ f.page_count }}</td><td class="text-small text-muted">{{ seen.summary if seen }}</td>
           <td><select name="role__{{ f.id }}" aria-label="{{ t('import.role') }}: {{ f.filename }}" style="width:auto">
             {% for r in roles %}<option value="{{ r.value }}" {{ 'selected' if r.value == ((seen.role if seen else f.role.value) if not error else f.role.value) }}>{{ t('import.role.' ~ r.value) }}</option>{% endfor %}
-          </select></td></tr>
+          </select></td>
+          <td><input name="answers_from__{{ f.id }}" type="number" min="0" max="{{ f.page_count }}" style="width:90px"
+                     aria-label="{{ t('import.answers_from') }}: {{ f.filename }}"
+                     value="{{ (f.answers_from if error else (seen.answers_from if seen)) or '' }}"></td></tr>
       {% endfor %}</tbody>
     </table></div>
+    <p class="field-hint">{{ t('import.answers_from_hint') }}</p>
     {% if plan.answers %}<p style="margin:14px 0 0"><b>{{ t('import.answers') }}:</b> {{ plan.answers }}</p>{% endif %}
     {% if plan.parts and plan.parts | length > 1 %}
     <p style="margin:6px 0 0"><b>{{ t('import.parts') }}:</b>

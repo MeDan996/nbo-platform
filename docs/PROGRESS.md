@@ -37,9 +37,9 @@ issue, test and migration figures are out of date.
   production since 23 Dec (`828e92e`).
 - The archive can hold papers of any olympiad: stage 1 of [IMPORT_PLAN.md](IMPORT_PLAN.md),
   on `dev` since 23 Dec and not yet in production. The tables keep their `ibo_` names.
-- Question banks can be imported (stage 2 of the same plan), on `dev` since 23 Dec.
+- Question banks can be imported (stages 2 and 3 of the same plan), on `dev` since 24 Dec.
   Uses the text model (`AZURE_OPENAI_*`), which has to be able to read pictures.
-- 368 tests pass, 2 are skipped. One migration head: `a1c2d3e4f5b6`.
+- 394 tests pass, 2 are skipped. One migration head: `b2d3e4f5a6c7`.
 
 **Working on the next issues**
 

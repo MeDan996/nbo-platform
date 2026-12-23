@@ -54,9 +54,12 @@ def make_pdf(*pages) -> bytes:
     return doc.tobytes()
 
 
+NO_SOURCE = {"printed": "", "olympiad": "", "year": 0, "paper": "", "number": ""}
+
+
 def question(number, page=1, part="", last=None, answer="", stem=None, options="ABC", **extra):
     return {
-        "part": part, "number": str(number), "page": page, "last_page": last or page,
+        "part": part, "number": str(number), "page": page, "language": "en", "source": NO_SOURCE, "last_page": last or page,
         "stem": stem or [block(f"Question {number}?")],
         "items": [{"label": "", "type": "single_choice", "text": "", "answer": answer, "explanation": "",
                    "options": [{"label": f"{o.lower()}.", "text": f"Option {o}"} for o in options]}],
@@ -64,18 +67,18 @@ def question(number, page=1, part="", last=None, answer="", stem=None, options="
     }
 
 
-def block(text="", kind="text", page=0, box=(0, 0, 0, 0), rows=()):
-    return {"kind": kind, "text": text, "rows": [list(r) for r in rows], "page": page,
+def block(text="", kind="text", page=0, box=(0, 0, 0, 0), rows=(), picture=0):
+    return {"kind": kind, "text": text, "rows": [list(r) for r in rows], "page": page, "picture": picture,
             "box": dict(zip(("left", "top", "right", "bottom"), box))}
 
 
-def entry(number, answer, part="", item="", explanation=""):
-    return {"part": part, "number": str(number), "item": item, "answer": answer, "explanation": explanation}
+def entry(number, answer, part="", item="", explanation="", source=""):
+    return {"part": part, "number": str(number), "source": source, "item": item, "answer": answer, "explanation": explanation}
 
 
-PLAN = {"files": [{"file": 1, "role": "questions", "language": "en", "summary": "The exam"},
-                  {"file": 2, "role": "answer_key", "language": "en", "summary": "The key"}],
-        "olympiad": "USABO", "olympiad_name": "USABO", "year": 2018, "paper": "Semifinal", "parts": [],
+PLAN = {"files": [{"file": 1, "role": "questions", "language": "en", "summary": "The exam", "answers_from": 0},
+                  {"file": 2, "role": "answer_key", "language": "en", "summary": "The key", "answers_from": 0}],
+        "olympiad": "USABO", "olympiad_name": "USABO", "year": 2018, "paper": "Semifinal", "parts": [], "is_collection": False, "sources": [],
         "expected_questions": 3, "answers": "A separate key", "remarks": ""}
 
 
@@ -159,7 +162,7 @@ def ready(client, db, model, people, work):
 # Reading files
 # --------------------------------------------------------------------------- #
 def test_highlighted_words_are_marked():
-    page = readers.read_pages("pdf", make_pdf(["A. Red", ("B. Green", True), "C. Blue"]), 1, 1)[0]
+    page = readers.pages_of(make_pdf(["A. Red", ("B. Green", True), "C. Blue"]), 1, 1)[0]
     assert page.text == "A. Red\n[[B. Green]]\nC. Blue"
     assert page.image.startswith(b"\x89PNG")
 
@@ -182,7 +185,7 @@ def test_a_figure_is_taken_whole_and_without_highlighting():
     ("json", json.dumps({"title": "№ Вопрос", "questions": [{"q": "Что?"}, {"q": "Где?"}]}).encode()),
 ])
 def test_tables_and_json_are_read(kind, data):
-    pages = readers.read_pages(kind, data, 1, 9)
+    pages = readers.blocks_of(readers.read_blocks(kind, data).blocks, 1, 9)
     assert len(pages) == 1 and pages[0].image is None
     assert all(word in pages[0].text for word in ("Вопрос", "Что?", "Где?"))
 
@@ -196,8 +199,8 @@ def test_a_long_workbook_is_cut_into_blocks_that_keep_the_headings():
         book.active.append([f"Question number {n} " + "x" * 60, "A"])
     out = io.BytesIO()
     book.save(out)
-    pages = readers.read_pages("xlsx", out.getvalue(), 1, 99)
-    assert len(pages) == readers.count_pages("xlsx", out.getvalue()) > 2
+    pages = readers.blocks_of(readers.read_blocks("xlsx", out.getvalue()).blocks, 1, 99)
+    assert len(pages) > 2
     assert all('First row: ["Question", "Answer"]' in p.text for p in pages)
     assert sum(p.text.count("Question number") for p in pages) == 300
 
@@ -205,7 +208,7 @@ def test_a_long_workbook_is_cut_into_blocks_that_keep_the_headings():
 def test_unusable_files_are_refused_with_a_reason(client, db, model, people):
     locked = pymupdf.open(stream=EXAM).tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="x", owner_pw="y")
     sign_in(client, people["author"])
-    for name, data, words in [("a.docx", b"PK", "cannot be imported yet"), ("a.pdf", b"not a pdf", "damaged"),
+    for name, data, words in [("a.doc", b"x", "Save old Word"), ("a.docx", b"PK", "damaged"), ("a.jpg", b"no", "damaged"), ("a.zip", b"PK", "damaged"), ("a.pdf", b"not a pdf", "damaged"),
                               ("a.xlsx", b"nonsense", "damaged"), ("a.csv", b"", "empty"), ("a.pdf", locked, "password")]:
         response = client.post("/creative/imports?lang=en", files=[("files", (name, data))])
         assert response.status_code == 400 and words in response.text, name
@@ -625,3 +628,13 @@ def test_migration_matches_the_models(tmp_path):
         assert columns == set(table.__table__.columns.keys())
     with engine.connect() as c:
         assert c.execute(text("SELECT status FROM issues WHERE description LIKE 'Creative mode can import%'")).scalar() == "done"
+
+
+def test_a_stage_does_not_end_while_its_tasks_wait(db, people):
+    """As when another thread has just begun it."""
+    job = ImportJob(title="x", status=ImportStatus.SUGGESTING, uploader_id=people["author"].id,
+                    tasks=[ImportTask(kind="questions", status=TaskStatus.DONE), ImportTask(kind="suggest")])
+    db.add(job)
+    db.commit()
+    worker.advance(db, job.id)
+    assert job.status is ImportStatus.SUGGESTING

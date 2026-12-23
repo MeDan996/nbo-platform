@@ -5,7 +5,7 @@
 {% endmacro %}
 
 {% macro warning(w, t) %}
-<span class="badge {{ 'badge-gold' if w.code in ('suggested', 'no_figure') else 'badge-red' }}">
+<span class="badge {{ 'badge-gold' if w.code in ('suggested', 'no_figure', 'picture_labels') else 'badge-red' }}">
   {{- (w.item ~ ': ') if w.item }}{{ t('import.warning.' ~ w.code) }}{{ (' (' ~ w.answer ~ ')') if w.answer -}}
 </span>
 {% endmacro %}

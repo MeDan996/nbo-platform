@@ -1,11 +1,13 @@
 """Importing a question bank: the uploaded files, the work, and what was found.
 
-One job is one paper (an olympiad, a year, a paper name), in one or more files.
+One job is one paper (an olympiad, a year, a paper name) in one or more files, or a
+collection, where each question can name its own source.
 Nothing here is part of the archive. A question joins it when a reviewer approves
 it (app.services.imports.publish).
 
     ImportJob        what is being imported, and how far it has come
       ImportFile     one uploaded file
+      ImportPicture  a picture taken from a Word or Canvas file, or added by hand
       ImportTask     one request to the model; the worker runs these
       ImportQuestion one question found, waiting for a decision
 """
@@ -13,7 +15,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, LargeBinary, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, EnumType, UtcDateTime
@@ -39,6 +41,11 @@ class ImportJob(Base):
     paper_code: Mapped[str | None] = mapped_column(String(40))
     language: Mapped[str | None] = mapped_column(String(5))
     expected_questions: Mapped[int | None] = mapped_column(Integer)
+    # In a collection the olympiad, year and paper above are for questions that name
+    # no source, and `sources` says what the names used in the files mean:
+    # [{"printed": "ВОБ", "olympiad_id": 7, "papers": {"S": "Semifinal"}}]
+    is_collection: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    sources: Mapped[list | None] = mapped_column(JSON)
 
     uploader: Mapped[User | None] = relationship()
     olympiad: Mapped[Olympiad | None] = relationship()
@@ -58,14 +65,27 @@ class ImportFile(Base):
 
     job_id: Mapped[int] = mapped_column(ForeignKey("import_jobs.id", ondelete="CASCADE"), index=True)
     filename: Mapped[str] = mapped_column(String(255))
-    kind: Mapped[str] = mapped_column(String(10))  # pdf, csv, xlsx, json
+    kind: Mapped[str] = mapped_column(String(10))  # pdf, docx, csv, xlsx, json, canvas
     sha256: Mapped[str] = mapped_column(String(64))
     size: Mapped[int] = mapped_column(Integer)
     data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
-    page_count: Mapped[int] = mapped_column(Integer)  # for tables, blocks of rows
+    page_count: Mapped[int] = mapped_column(Integer)  # or blocks, if the file has no pages
+    blocks: Mapped[list | None] = mapped_column(JSON, deferred=True)  # see documents.Document
+    outline: Mapped[str | None] = mapped_column(Text, deferred=True)
+    # The page from which the file lists answers, if they follow the questions.
+    answers_from: Mapped[int | None] = mapped_column(Integer)
     role: Mapped[FileRole] = mapped_column(EnumType(FileRole), default=FileRole.QUESTIONS)
 
     job: Mapped[ImportJob] = relationship(back_populates="files")
+
+
+class ImportPicture(Base):
+    __tablename__ = "import_pictures"
+
+    job_id: Mapped[int] = mapped_column(ForeignKey("import_jobs.id", ondelete="CASCADE"), index=True)
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("import_files.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int] = mapped_column(Integer)  # as in "[picture 3]"; 0 if added by hand
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)  # PNG
 
 
 class ImportTask(Base):

@@ -16,11 +16,12 @@ from app.models.archive import (
     IboQuestion,
     IboQuestionElement,
     IboSourceDocument,
+    Olympiad,
 )
 from app.models.enums import FileRole
 from app.models.imports import ImportFile, ImportJob, ImportQuestion
 from app.services.archive_templates import rich_to_markdown
-from app.services.imports import readers
+from app.services.imports.pictures import figure_png, size_of
 from app.services.imports.assemble import answer_value, to_plain, to_rich
 
 
@@ -29,6 +30,30 @@ def paper_of(db: Session, job: ImportJob) -> IboExam | None:
     return db.scalars(select(IboExam).where(
         IboExam.olympiad_id == job.olympiad_id, IboExam.year == job.year, IboExam.paper_code == job.paper_code
     )).first()
+
+
+def origin(job: ImportJob, q: dict) -> tuple[int, int, str]:
+    """(olympiad, year, paper) of a question: its own in a collection, else the job's."""
+    source = q.get("source")
+    if source and source["olympiad_id"]:
+        return source["olympiad_id"], source["year"], source["paper"]
+    return job.olympiad_id, job.year, job.paper_code
+
+
+def _exam(db: Session, job: ImportJob, q: dict) -> IboExam | None:
+    olympiad_id, year, paper = origin(job, q)
+    return db.scalars(select(IboExam).where(
+        IboExam.olympiad_id == olympiad_id, IboExam.year == year, IboExam.paper_code == paper)).first()
+
+
+def find_in_archive(db: Session, job: ImportJob, q: dict) -> int | None:
+    """The archive question that has this question's own source, if any."""
+    source = q.get("source")
+    if not source or not source["olympiad_id"] or not source["number"]:
+        return None
+    exam = _exam(db, job, q)
+    return exam and db.scalar(select(IboQuestion.id).where(
+        IboQuestion.exam_id == exam.id, IboQuestion.number == int(source["number"])))
 
 
 def _document(db: Session, job: ImportJob, file: ImportFile, exam: IboExam) -> IboSourceDocument:
@@ -45,12 +70,12 @@ def _document(db: Session, job: ImportJob, file: ImportFile, exam: IboExam) -> I
     return doc
 
 
-def _picture(db: Session, png: bytes, width: int, height: int, doc_id: int, page: int, box: list) -> IboAsset:
+def _picture(db: Session, png: bytes, width: int, height: int, doc_id: int | None, page: int | None, box: list | None) -> IboAsset:
     sha = hashlib.sha256(png).hexdigest()
     asset = db.scalars(select(IboAsset).where(IboAsset.sha256 == sha)).first()
     if asset is None:
         asset = IboAsset(sha256=sha, mime="image/png", width=width, height=height, data=png,
-                         origin="page_crop", source_document_id=doc_id, page_no=page, bbox=box)
+                         origin="page_crop" if box else "embedded", source_document_id=doc_id, page_no=page, bbox=box)
         db.add(asset)
         db.flush()
     return asset
@@ -60,11 +85,13 @@ def publish(db: Session, row: ImportQuestion) -> IboQuestion:
     """Copy the question into the archive. The caller has checked who may do this,
     and holds a lock on the job."""
     job, q = row.job, row.data
-    exam = paper_of(db, job)
+    lang = q.get("language") or job.language
+    exam = _exam(db, job, q)
     if exam is None:
+        olympiad_id, year, paper = origin(job, q)
         exam = IboExam(
-            olympiad_id=job.olympiad_id, year=job.year, paper_code=job.paper_code, language=job.language,
-            title=f"{job.olympiad.name} {job.year} {job.paper_code}"[:200], extra={"import_job": job.id},
+            olympiad_id=olympiad_id, year=year, paper_code=paper, language=lang,
+            title=f"{db.get(Olympiad, olympiad_id).name} {year} {paper}"[:200], extra={"import_job": job.id},
         )
         db.add(exam)
         db.flush()
@@ -73,29 +100,29 @@ def publish(db: Session, row: ImportQuestion) -> IboQuestion:
     # The archive orders a paper by a number that is unique in it. A part that
     # starts again at 1 follows the others; the label keeps what was printed.
     taken = set(db.scalars(select(IboQuestion.number).where(IboQuestion.exam_id == exam.id)))
-    number = int(q["number"]) if q["number"].isdigit() and len(q["number"]) < 6 else 0
-    if number < 1 or number in taken or not _same_run(job, row, number):
+    own = bool(q.get("source") and q["source"]["olympiad_id"])
+    label = (q["source"]["number"] if own else "") or q["label"]
+    number = int(q["source"]["number"] or 0) if own else _printed(row)
+    if number < 1 or number in taken or not (own or _same_run(job, row, number)):
         highest = db.scalar(select(func.max(IboQuestion.number)).where(IboQuestion.exam_id == exam.id)) or 0
-        number = max(highest, *(_printed(o) for o in job.questions)) + 1
+        number = max(highest, 0 if own else max(_printed(o) for o in job.questions)) + 1
 
     types = {i["type"] for i in q["items"]}
     unofficial = any(i["source"] == "suggested" or answer_value(i) is None for i in q["items"])
-    lang = job.language
     question = IboQuestion(
-        exam_id=exam.id, number=number, label=f"Q. {q['label']}"[:40],
+        exam_id=exam.id, number=number, label=f"Q. {label}"[:40],
         section=None, section_group=q["section"] or None,
         format=(types.pop() if len(types) == 1 else "mixed") if types else "other",
         status="active", language=lang, max_points=q["points"],
         source_document_id=doc.id if doc else None, page_start=q["first_page"], page_end=q["last_page"],
         needs_review=unofficial, parse_notes=["no official answer"] if unofficial else [],
-        tags=[], extra={"import_job": job.id, "part": q["part"]},
+        tags=[], extra={"import_job": job.id, "part": q["part"], **({"source": q["source"]["printed"]} if own else {})},
     )
     if question.format in ("numeric", "text"):
         question.format = "other"
     db.add(question)
     db.flush()
 
-    data = row.file.data if row.file else None
     for position, block in enumerate(q["stem"]):
         element = IboQuestionElement(question_id=question.id, position=position, role="paragraph", lang=lang, attrs={})
         if block["kind"] == "text":
@@ -105,10 +132,11 @@ def publish(db: Session, row: ImportQuestion) -> IboQuestion:
             element.attrs = {"rows": [[rich_to_markdown(to_rich(c)) for c in r] for r in block["rows"]]}
             element.text_plain = "\n".join(" ".join(to_plain(c) for c in r) for r in block["rows"])
         else:
-            element.role, element.page_no, element.bbox = "figure", block["page"], block["box"]
-            if data is not None and row.file.kind == "pdf":
-                png, width, height = readers.crop_figure(data, block["page"], block["box"])
-                element.asset_id = _picture(db, png, width, height, doc.id, block["page"], block["box"]).id
+            element.role, element.page_no, element.bbox = "figure", block.get("page"), block.get("box")
+            png = figure_png(db, row, block)
+            if png is not None:
+                element.asset_id = _picture(db, png, *size_of(png), doc.id if doc else None,
+                                            block.get("page"), block.get("box")).id
         db.add(element)
 
     order = 0
@@ -142,6 +170,9 @@ def publish(db: Session, row: ImportQuestion) -> IboQuestion:
 
 
 def _printed(row: ImportQuestion) -> int:
+    """The question's number in the job's own paper; 0 if it belongs to another."""
+    if row.data.get("source") and row.data["source"]["olympiad_id"]:
+        return 0
     number = row.data["number"]
     return int(number) if number.isdigit() and len(number) < 6 else 0
 

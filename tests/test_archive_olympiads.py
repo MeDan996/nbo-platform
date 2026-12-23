@@ -259,7 +259,7 @@ def test_migration_files_existing_papers_under_ibo(tmp_path):
         c.execute(text("INSERT INTO issues (id, description, issue_type, status, created_at, updated_at) VALUES "
                        "(48, 'In creative mode, I would like to have a reviewing and canonicalization of imported', "
                        "'feature', 'submitted', :n, :n)"), {"n": now})
-    _alembic(url, "head")
+    _alembic(url, "f0a1b2c3d4e5")
     with engine.connect() as c:
         assert c.execute(text("SELECT e.id, o.code FROM ibo_exams e JOIN ibo_olympiads o ON o.id = e.olympiad_id")).all() == [(7, "IBO")]
         assert c.execute(text("SELECT exam_id FROM ibo_questions")).all() == [(7,)]

@@ -1,25 +1,33 @@
 """Turn an uploaded file into numbered pages the model can read.
 
-A PDF page is its picture plus its text. The other formats have no pages, so
-their rows are cut into blocks, which are then treated the same way.
+A PDF page is its picture plus its text; scans and photos become a PDF. The other
+formats have no pages, so they are cut into blocks when they are uploaded, and the
+blocks are then treated the same way.
 """
 from __future__ import annotations
 
 import csv
 import io
 import json
+import re
 from dataclasses import dataclass
 from pathlib import PurePath
 
 import pymupdf
 
+from app.services.imports.documents import BLOCK_CHARS, Document, as_png, read_canvas, read_word
+
 MAX_PAGES = 200
 READ_DPI = 130     # the page as the model sees it
 SHOW_DPI = 110     # the page as a reviewer sees it
 FIGURE_DPI = 200
-BLOCK_CHARS = 6000
+MAX_SIDE = 2000    # pixels; a photo can claim to be metres wide
 
-KINDS = {".pdf": "pdf", ".csv": "csv", ".tsv": "csv", ".xlsx": "xlsx", ".json": "json"}
+KINDS = {
+    ".pdf": "pdf", ".docx": "docx", ".csv": "csv", ".tsv": "csv", ".xlsx": "xlsx", ".json": "json",
+    ".zip": "canvas", ".imscc": "canvas",
+    ".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image", ".tif": "image", ".tiff": "image",
+}
 
 
 class UnreadableFile(Exception):
@@ -35,6 +43,8 @@ class Page:
     number: int
     text: str
     image: bytes | None = None  # PNG
+    pictures: tuple[int, ...] = ()  # the numbered pictures a block mentions
+    clean: bool = True  # starts with a question, so none runs over from before
 
 
 def kind_of(filename: str) -> str:
@@ -44,13 +54,13 @@ def kind_of(filename: str) -> str:
     return kind
 
 
-def count_pages(kind: str, data: bytes) -> int:
-    """How many pages the file has. Raises UnreadableFile if it cannot be used."""
-    if kind == "pdf":
-        with _open_pdf(data) as doc:
-            count = len(doc)
-    else:
-        count = len(_blocks(kind, data))
+def count_pages(data: bytes) -> int:
+    """How many pages a PDF has. Raises UnreadableFile if it cannot be used."""
+    with _open_pdf(data) as doc:
+        return checked(len(doc))
+
+
+def checked(count: int) -> int:
     if count == 0:
         raise UnreadableFile("empty")
     if count > MAX_PAGES:
@@ -58,17 +68,55 @@ def count_pages(kind: str, data: bytes) -> int:
     return count
 
 
-def read_pages(kind: str, data: bytes, first: int, last: int, images: bool = True) -> list[Page]:
-    """Pages `first` to `last`, counted from 1. Pages past the end are left out."""
-    if kind != "pdf":
-        blocks = _blocks(kind, data)
-        return [Page(n, blocks[n - 1]) for n in range(first, min(last, len(blocks)) + 1)]
+def read_blocks(kind: str, data: bytes) -> Document:
+    """A file without pages, cut into blocks."""
+    try:
+        if kind == "docx":
+            document = read_word(data)
+        elif kind == "canvas":
+            document = read_canvas(data)
+        else:
+            document = Document([{"text": text, "clean": True} for text in _blocks(kind, data)])
+    except Exception as exc:  # each format fails in its own way; all mean the same here
+        raise UnreadableFile("broken") from exc
+    checked(len(document.blocks))
+    return document
+
+
+def pages_of(data: bytes, first: int, last: int, images: bool = True) -> list[Page]:
+    """Pages of a PDF, counted from 1. Pages past the end are left out."""
     with _open_pdf(data) as doc:
         return [
-            Page(n, _marked_text(doc[n - 1]),
-                 doc[n - 1].get_pixmap(dpi=READ_DPI).tobytes("png") if images else None)
+            Page(n, _marked_text(doc[n - 1]), _render(doc[n - 1], READ_DPI).tobytes("png") if images else None)
             for n in range(first, min(last, len(doc)) + 1)
         ]
+
+
+def blocks_of(blocks: list[dict], first: int, last: int) -> list[Page]:
+    return [
+        Page(n, blocks[n - 1]["text"], clean=blocks[n - 1]["clean"],
+             pictures=tuple(dict.fromkeys(int(p) for p in re.findall(r"\[picture (\d+)\]", blocks[n - 1]["text"]))))
+        for n in range(first, min(last, len(blocks)) + 1)
+    ]
+
+
+def photos_to_pdf(photos: list[bytes]) -> bytes:
+    """Scans and photos as one PDF, a page for each picture."""
+    out = pymupdf.open()
+    for photo in photos:
+        try:
+            with pymupdf.open(stream=photo) as doc:
+                if doc.is_pdf:
+                    raise ValueError("not a picture")
+                for source in doc:
+                    pix = _render(source, 144, max_side=2600)
+                    # An A4-sized page, so that sizes mean the same as in other PDFs.
+                    scale = 842 / max(pix.width, pix.height)
+                    page = out.new_page(width=pix.width * scale, height=pix.height * scale)
+                    page.insert_image(page.rect, stream=pix.tobytes("jpeg", jpg_quality=88))
+        except Exception as exc:
+            raise UnreadableFile("broken") from exc
+    return out.tobytes()
 
 
 # --------------------------------------------------------------------------- #
@@ -83,6 +131,15 @@ def _open_pdf(data: bytes) -> pymupdf.Document:
         doc.close()
         raise UnreadableFile("locked")
     return doc
+
+
+def _scale(page: pymupdf.Page, dpi: int, max_side: int) -> float:
+    return min(dpi / 72, max_side / max(page.rect.width, page.rect.height))
+
+
+def _render(page: pymupdf.Page, dpi: int, max_side: int = MAX_SIDE) -> pymupdf.Pixmap:
+    scale = _scale(page, dpi, max_side)
+    return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
 
 
 def _highlights(page: pymupdf.Page) -> list[tuple[pymupdf.Rect, tuple]]:
@@ -125,7 +182,7 @@ def _marked_text(page: pymupdf.Page) -> str:
 
 def page_picture(data: bytes, number: int) -> bytes:
     with _open_pdf(data) as doc:
-        return doc[number - 1].get_pixmap(dpi=SHOW_DPI).tobytes("png")
+        return _render(doc[number - 1], SHOW_DPI).tobytes("png")
 
 
 def snap_box(data: bytes, number: int, box: list[float]) -> list[float]:
@@ -140,8 +197,8 @@ def snap_box(data: bytes, number: int, box: list[float]) -> list[float]:
         area = _to_rect(page, box)
         for info in page.get_image_info():
             image = pymupdf.Rect(info["bbox"]) & page.rect
-            if image.is_empty:
-                continue
+            if image.is_empty or image.get_area() > 0.7 * page.rect.get_area():
+                continue  # a scan is one picture as large as the page
             if abs((image & area).get_area()) > 0.5 * image.get_area():
                 area |= image
         w, h = page.rect.width, page.rect.height
@@ -162,8 +219,8 @@ def crop_figure(data: bytes, number: int, box: list[float]) -> tuple[bytes, int,
     would show students the answer."""
     with _open_pdf(data) as doc:
         page = doc[number - 1]
-        pix = page.get_pixmap(dpi=FIGURE_DPI, clip=_to_rect(page, box), alpha=False)
-        scale = FIGURE_DPI / 72
+        scale = _scale(page, FIGURE_DPI, max_side=3000)
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=_to_rect(page, box), alpha=False)
         for rect, fill in _highlights(page):
             colour = tuple(round(255 * c) for c in fill)
             area = pymupdf.IRect(rect * pymupdf.Matrix(scale, scale)) & pix.irect
@@ -179,14 +236,11 @@ def crop_figure(data: bytes, number: int, box: list[float]) -> tuple[bytes, int,
 # Tables and JSON
 # --------------------------------------------------------------------------- #
 def _blocks(kind: str, data: bytes) -> list[str]:
-    try:
-        if kind == "csv":
-            return _table_blocks("", list(csv.reader(io.StringIO(_decode(data)), _dialect(data))))
-        if kind == "xlsx":
-            return _workbook_blocks(data)
-        return _json_blocks(json.loads(_decode(data)))
-    except Exception as exc:  # each format fails in its own way; all mean the same here
-        raise UnreadableFile("broken") from exc
+    if kind == "csv":
+        return _table_blocks("", list(csv.reader(io.StringIO(_decode(data)), _dialect(data))))
+    if kind == "xlsx":
+        return _workbook_blocks(data)
+    return _json_blocks(json.loads(_decode(data)))
 
 
 def _decode(data: bytes) -> str:

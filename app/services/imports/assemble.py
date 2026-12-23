@@ -3,11 +3,16 @@
 A question is a dict (stored in ImportQuestion.data):
 
     part, number, label     as printed; label is what people see ("12", "C 1")
+    language                of this question
+    source                  in a collection, the paper the question names, or None:
+                            {"printed", "olympiad_id", "year", "paper", "number"};
+                            olympiad_id is None if the name or the year is unclear
+    in_archive              the archive question with that source, if there is one
     first_page, last_page   in the file it came from
     section, points
     stem                    blocks: {"kind": "text", "text"} |
                             {"kind": "table", "rows"} |
-                            {"kind": "figure", "page", "box"}
+                            {"kind": "figure", ...} (see pictures.py)
     items                   label, type, text, options [{label, text}], explanation,
                             answer   as text: "C", "A, C", "true", "42 mm" or ""
                             source   where the answer is from, see below
@@ -26,10 +31,16 @@ from __future__ import annotations
 import html
 import re
 
+from app.archive.olympiads import IBO
+from app.archive.sections import canonical_paper
+
 TAGS = re.compile(r"(</?(?:i|b|u|sub|sup)>)")
 MARKS = re.compile(r"\[\[|\]\]")
 TRUE = {"true", "t", "yes", "+", "верно", "да", "в", "туура", "ооба", "т"}
 FALSE = {"false", "f", "no", "-", "неверно", "нет", "н", "туура эмес", "жок", "ката"}
+# Cyrillic letters that look like Latin ones. Documents mix the two freely: the
+# options "D" and "Е", or the paper "А" of one question and "A" of the next.
+LOOKALIKES = str.maketrans("АВЕКМНОРСТУХавекмнорстух", "ABEKMHOPCTYXabekmhopctyx")
 MENTIONS_FIGURE = re.compile(
     r"\b(figure|fig\.|diagram|graph|picture|shown (?:below|above)|рисун|схем|график|диаграмм|сүрөт)", re.I)
 
@@ -61,7 +72,7 @@ def to_plain(text: str) -> str:
 
 def option_label(raw: str) -> str:
     label = re.sub(r"[\s().:\]\[]+", "", raw or "")
-    return label.upper()[:10]
+    return label.upper().translate(LOOKALIKES)[:10]
 
 
 # --------------------------------------------------------------------------- #
@@ -118,8 +129,9 @@ def question_from_reply(raw: dict) -> dict:
             stem.append({"kind": "table", "rows": [[tidy(c) for c in row] for row in block["rows"]]})
         elif block["kind"] == "figure":
             box = block["box"]
-            stem.append({"kind": "figure", "page": block["page"] or raw["page"],
-                         "box": [box["left"], box["top"], box["right"], box["bottom"]]})
+            stem.append({"kind": "figure", "picture": block["picture"]} if block["picture"] else {
+                "kind": "figure", "page": block["page"] or raw["page"],
+                "box": [box["left"], box["top"], box["right"], box["bottom"]]})
     items = []
     for item in raw["items"]:
         items.append({
@@ -130,33 +142,77 @@ def question_from_reply(raw: dict) -> dict:
             "explanation": tidy(item["explanation"]), "reason": "",
         })
     return {
-        "part": tidy(raw["part"]), "number": tidy(raw["number"]).strip("."), "label": "",
+        "language": re.sub(r"[^a-z]", "", raw["language"].lower())[:2], "source": None, "in_archive": None,
+        "part": _LIST_MARK.sub("", tidy(raw["part"])).strip(), "number": tidy(raw["number"]).strip("."), "label": "",
         "first_page": raw["page"], "last_page": max(raw["page"], raw["last_page"]),
         "section": raw["section"], "points": raw["points"] or None,
         "stem": stem, "items": items, "explanation": tidy(raw["explanation"]),
     }
 
 
+_LIST_MARK = re.compile(r"\s*\[?L\d+\]?\s*$")  # "09 ЭАБО [L14]": see the outline of a Word file
+
+
+def key_of(text: str) -> str:
+    """For comparing names: without case, spaces, signs and alphabet mix-ups."""
+    return re.sub(r"[\W_]+", "", text.translate(LOOKALIKES).lower())
+
+
 def _part_key(part: str) -> str:
-    return re.sub(r"^(part|часть|бөлүк)\b|[\s.:()]", "", part.lower())
+    part = _LIST_MARK.sub("", part.strip().lower().replace("[l", "[L"))
+    return key_of(re.sub(r"^(part|часть|бөлүк|глава|section|раздел)\b", "", part))
 
 
-def put_together(batches: list[tuple[int, int, int, dict]], key_entries: list[dict]) -> list[tuple[int, dict]]:
+def resolve_source(raw: dict, sources: list[dict]) -> dict | None:
+    """What the question says about its source, in terms of the archive."""
+    printed = tidy(raw["printed"])
+    if not printed and not raw["olympiad"]:
+        return None
+    name = key_of(raw["olympiad"]) or key_of(printed)
+    known = next((s for s in sources if key_of(s["printed"]) == name), None)
+    if known is not None and known["olympiad_id"] is None:
+        return None  # the person said that this name is not an olympiad
+    mark = tidy(raw["paper"]).strip("().")
+    papers = {key_of(k): v for k, v in known["papers"].items()} if known else {}
+    paper = papers.get(key_of(mark)) or mark.translate(LOOKALIKES) or "Main"
+    if known and known["code"] == IBO:
+        paper = canonical_paper(paper)
+    clear = known is not None and 1950 <= raw["year"] <= 2100
+    digits = (re.findall(r"\d+", raw["number"]) or [""])[0]  # the first of a range, "076-84"
+    return {"printed": printed[:120], "olympiad_id": known["olympiad_id"] if clear else None,
+            "year": raw["year"] or None, "paper": paper[:40], "number": digits.lstrip("0")[:5]}
+
+
+def put_together(
+    batches: list[tuple[int, int, int, dict]], key_entries: list[dict], sources: list[dict] | None = None
+) -> list[tuple[int, dict]]:
     """Questions in order, as (file id, question), with the key's answers filled in.
 
     `batches` are (file id, first page, last page, reply) in reading order.
+    `sources` are the names a collection uses (ImportJob.sources); None for one paper.
     """
     found: list[tuple[int, dict]] = []
+    by_source: dict[str, dict] = {}
     for file_id, first, last, reply in batches:
         for raw in reply["questions"]:
             # The page after a batch is only there for context. What starts on it
             # belongs to the next batch.
             if raw["page"] <= last:
                 raw = {**raw, "page": max(raw["page"], first)}
-                found.append((file_id, question_from_reply(raw)))
+                question = question_from_reply(raw)
+                if sources is not None:
+                    question["source"] = resolve_source(raw["source"], sources)
+                if tidy(raw["source"]["printed"]):
+                    by_source.setdefault(key_of(raw["source"]["printed"]), question)
+                found.append((file_id, question))
 
     by_number = relabel([q for _, q in found])
     for entry in key_entries:
+        if not tidy(entry["number"]):
+            named = by_source.get(key_of(entry["source"]))
+            if named:
+                _use_key(named, entry)
+            continue
         same = by_number.get(tidy(entry["number"]).strip(".").lower(), [])
         if len(same) > 1:
             same = [q for q in same if _part_key(q["part"]) == _part_key(entry["part"])]
@@ -201,6 +257,16 @@ def _use_key(question: dict, entry: dict) -> None:
 def check(question: dict) -> list[dict]:
     """What a reviewer should look at. The texts are import.warning.<code>."""
     found = []
+    source = question.get("source")
+    if source and source["olympiad_id"] is None:
+        found.append({"code": "source_unclear", "answer": source["printed"]})
+    if question.get("in_archive"):
+        found.append({"code": "in_archive"})
+    for block in question["stem"]:
+        if block.get("missing"):
+            found.append({"code": "picture_missing"})
+        elif block.get("written"):
+            found.append({"code": "picture_labels", "answer": block["written"][:80]})
     if question.get("repeated"):
         found.append({"code": "repeated"})
     if not question["number"]:

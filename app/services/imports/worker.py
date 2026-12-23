@@ -10,6 +10,7 @@ result; if the process dies, the lease runs out and the task is taken again.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from datetime import timedelta
 
@@ -20,9 +21,11 @@ from app.config import settings
 from app.db import utcnow
 from app.models.archive import Olympiad
 from app.models.enums import FileRole, ImportStatus, TaskKind, TaskStatus
-from app.models.imports import ImportFile, ImportJob, ImportQuestion, ImportTask
+from app.models.imports import ImportFile, ImportJob, ImportPicture, ImportQuestion, ImportTask
 from app.services import llm
 from app.services.imports import assemble, extract, readers
+from app.services.imports.pictures import figure_png
+from app.services.imports.publish import find_in_archive
 
 log = logging.getLogger("nbo")
 
@@ -156,9 +159,13 @@ def _prepare(db: Session, task: ImportTask):
     if task.kind is TaskKind.PLAN:
         files = []
         for number, file in enumerate(job.files, 1):
-            pages = readers.read_pages(file.kind, file.data, 1, file.page_count, images=False)
-            pages[0].image = readers.read_pages(file.kind, file.data, 1, 1)[0].image
-            files.append((number, file.filename, pages))
+            pages = pages_of_file(file, 1, file.page_count, images=False)
+            if file.kind == "pdf":
+                # Scans have no text, so the plan is made from pictures: more of them.
+                shown = 1 if any(p.text.strip() for p in pages) else 8
+                for page, picture in zip(pages, pages_of_file(file, 1, shown)):
+                    page.image = picture.image
+            files.append((number, file.filename, pages, file.outline or ""))
         olympiads = [(o.code, o.name) for o in db.scalars(select(Olympiad).order_by(Olympiad.code))]
         return lambda: extract.ask_plan(files, olympiads, notes)
 
@@ -168,19 +175,39 @@ def _prepare(db: Session, task: ImportTask):
                               .order_by(ImportQuestion.position)):
             questions.append(_for_suggestion(row))
             for index, block in enumerate(row.data["stem"]):
-                if block["kind"] == "figure" and row.file and row.file.kind == "pdf":
-                    pictures.append((f"Figure in question {row.id}, block {index}:",
-                                     readers.crop_figure(row.file.data, block["page"], block["box"])[0]))
+                png = figure_png(db, row, block) if block["kind"] == "figure" else None
+                if png:
+                    pictures.append((f"Figure in question {row.id}, block {index}:", png))
         return lambda: extract.ask_suggestions(questions, pictures)
 
     file, plan = db.get(ImportFile, spec["file"]), job.plan or {}
     first, last = spec["first"], spec["last"]
     if task.kind is TaskKind.ANSWERS:
-        pages = readers.read_pages(file.kind, file.data, first, last)
-        return lambda: extract.ask_answers(pages, plan, notes)
-    # One page more, for a question that runs over. Rows of a table never do.
-    pages = readers.read_pages(file.kind, file.data, first, last + (file.kind == "pdf"))
-    return lambda: extract.ask_questions(pages, first, last, plan, notes)
+        pages = pages_of_file(file, first, last)
+        pictures = _pictures(db, file, pages)
+        return lambda: extract.ask_answers(pages, plan, notes, pictures)
+    # One page more, for a question that runs over, unless a question starts there.
+    pages = pages_of_file(file, first, last + 1)
+    if file.kind != "pdf" and pages[-1].number > last and pages[-1].clean:
+        pages.pop()
+    pictures = _pictures(db, file, pages)
+    return lambda: extract.ask_questions(pages, first, last, plan, notes, pictures)
+
+
+def pages_of_file(file: ImportFile, first: int, last: int, images: bool = True) -> list[readers.Page]:
+    if file.kind == "pdf":
+        return readers.pages_of(file.data, first, last, images)
+    # Files uploaded before blocks were stored are cut now, in the same way.
+    return readers.blocks_of(file.blocks or readers.read_blocks(file.kind, file.data).blocks, first, last)
+
+
+def _pictures(db: Session, file: ImportFile, pages: list[readers.Page]) -> list[tuple[str, bytes]]:
+    wanted = {n for page in pages for n in page.pictures}
+    if not wanted:
+        return []
+    found = db.execute(select(ImportPicture.number, ImportPicture.data).where(
+        ImportPicture.file_id == file.id, ImportPicture.number.in_(wanted)).order_by(ImportPicture.number))
+    return [(f"[picture {number}]:", bytes(data)) for number, data in found]
 
 
 def _for_suggestion(row: ImportQuestion) -> dict:
@@ -200,15 +227,17 @@ def _for_suggestion(row: ImportQuestion) -> dict:
 # --------------------------------------------------------------------------- #
 def advance(db: Session, job_id: int) -> None:
     """Move the job on if all its tasks have ended. Safe to call at any time."""
-    left = db.scalar(select(func.count(ImportTask.id)).where(
-        ImportTask.job_id == job_id, ImportTask.status.in_([TaskStatus.WAITING, TaskStatus.RUNNING])))
-    if left:
-        return
-    # Two threads can end the last two tasks at once. The lock lets one of them
-    # through at a time, and the second finds the status already changed.
+    # Several threads can end tasks at the same time. The lock lets them through one
+    # by one, and only then are the tasks counted: the thread before may have
+    # started the next stage, with tasks of its own.
     job = db.scalars(select(ImportJob).where(ImportJob.id == job_id).with_for_update()
                      .execution_options(populate_existing=True)).first()
     if job is None:
+        return
+    left = db.scalar(select(func.count(ImportTask.id)).where(
+        ImportTask.job_id == job_id, ImportTask.status.in_([TaskStatus.WAITING, TaskStatus.RUNNING])))
+    if left:
+        db.rollback()  # lets go of the lock
         return
     tasks = db.scalars(select(ImportTask).where(ImportTask.job_id == job_id)
                        .execution_options(populate_existing=True)).all()
@@ -235,11 +264,19 @@ def start_extraction(db: Session, job: ImportJob) -> None:
     for file in job.files:
         if file.role is FileRole.IGNORE:
             continue
-        kind = TaskKind.ANSWERS if file.role is FileRole.ANSWER_KEY else TaskKind.QUESTIONS
+        count, answers = file.page_count, file.answers_from
+        if file.role is FileRole.ANSWER_KEY:
+            work = [(TaskKind.ANSWERS, 1, count)]
+        elif answers and 1 < answers <= count:
+            # The page where the answers begin can still hold the last questions.
+            work = [(TaskKind.QUESTIONS, 1, answers), (TaskKind.ANSWERS, answers, count)]
+        else:
+            work = [(TaskKind.QUESTIONS, 1, count)]
         step = PAGES_AT_ONCE if file.kind == "pdf" else BLOCKS_AT_ONCE
-        for first in range(1, file.page_count + 1, step):
-            db.add(ImportTask(job_id=job.id, kind=kind, spec={
-                "file": file.id, "first": first, "last": min(first + step - 1, file.page_count)}))
+        for kind, start, end in work:
+            for first in range(start, end + 1, step):
+                db.add(ImportTask(job_id=job.id, kind=kind, spec={
+                    "file": file.id, "first": first, "last": min(first + step - 1, end)}))
     job.status = ImportStatus.EXTRACTING
 
 
@@ -253,9 +290,12 @@ def collect(db: Session, job: ImportJob) -> None:
     entries = [e for t in done if t.kind is TaskKind.ANSWERS for e in t.result["answers"]]
 
     files = {f.id: f for f in job.files}
+    texts: dict[int, dict[int, str]] = {}  # what is written over the pictures of a file
     rows = []
-    for position, (file_id, question) in enumerate(assemble.put_together(batches, entries), 1):
-        _fix_figures(files[file_id], question)
+    found = assemble.put_together(batches, entries, (job.sources or []) if job.is_collection else None)
+    for position, (file_id, question) in enumerate(found, 1):
+        _fix_figures(db, files[file_id], question, texts)
+        question["in_archive"] = find_in_archive(db, job, question)
         row = ImportQuestion(job_id=job.id, file_id=file_id, position=position, data=question,
                              warnings=assemble.check(question))
         db.add(row)
@@ -270,15 +310,31 @@ def collect(db: Session, job: ImportJob) -> None:
     wake()
 
 
-def _fix_figures(file: ImportFile, question: dict) -> None:
-    """Keep figures that can be cut out, with their boxes adjusted."""
+_WRITTEN_OVER = re.compile(r"((?:\[picture \d+\]\n)+)\(written over the picture: (.*?)\)$", re.M)
+
+
+def _fix_figures(db: Session, file: ImportFile, question: dict, texts: dict) -> None:
+    """Adjust the boxes, and note figures that are missing or incomplete."""
+    if file.kind != "pdf" and file.id not in texts:
+        texts[file.id] = {
+            int(n): written
+            for block in file.blocks or [] for marks, written in _WRITTEN_OVER.findall(block["text"])
+            for n in re.findall(r"\d+", marks)
+        }
     kept = []
     for block in question["stem"]:
-        if block["kind"] == "figure":
-            if file.kind != "pdf" or not 1 <= block["page"] <= file.page_count:
-                continue
-            block = {**block, "box": readers.snap_box(file.data, block["page"], block["box"])}
-        kept.append(block)
+        if block["kind"] != "figure":
+            kept.append(block)
+        elif file.kind == "pdf":
+            page = block.get("page") or 0
+            if 1 <= page <= file.page_count:
+                kept.append({**block, "box": readers.snap_box(file.data, page, block["box"])})
+        elif db.scalar(select(ImportPicture.id).where(
+                ImportPicture.file_id == file.id, ImportPicture.number == (block.get("picture") or 0))):
+            written = texts[file.id].get(block["picture"])
+            kept.append({**block, **({"written": written} if written else {})})
+        else:
+            kept.append({"kind": "figure", "missing": True})
     question["stem"] = kept
 
 

@@ -6,7 +6,8 @@ Agreed with the owner on 23 Dec 2026. Each stage ships on its own.
    labels with the real source, `statements.needs_answer`.
 2. **First imports:** PDF, CSV, Excel and JSON, with the whole flow below. Built 23 Dec
    at `/creative/imports`. Not yet tried with the real model: see "Still to check".
-3. **Remaining formats:** Word, images and scans, Canvas exports.
+3. **Remaining formats:** Word, photos and scans, Canvas exports, and collections, where each
+   question has a source of its own. Built 24 Dec. Also not yet tried with the real model.
 4. **Finishing:** duplicates across banks, bulk approval. (Redrawing a figure's frame by
    hand is already in stage 2.)
 
@@ -29,11 +30,13 @@ Progress is kept in the database, so a job continues after a deployment.
   whose status is `official` or `corrected`; store suggestions as `suggested`.
 - The owner says all the banks are from open sources and may be reused. Record the
   source and terms of each on the Olympiads page; originals stay visible to staff only.
-- One import is one paper, in one or more files.
+- One import is one paper, or one collection. In a collection, questions that name no
+  source go to an olympiad, year and paper chosen in the plan (for example "Textbooks").
 
 ## How it is built
 
-`app/services/imports/`: `readers` (file to pages), `extract` (what the model is asked),
+`app/services/imports/`: `readers` (file to pages), `documents` (Word and Canvas),
+`pictures` (where a figure's picture comes from), `extract` (what the model is asked),
 `assemble` (replies to questions, and the checks), `publish` (into the archive) and
 `worker` (the background work). Tables: `app/models/imports.py`.
 
@@ -46,6 +49,17 @@ Progress is kept in the database, so a job continues after a deployment.
 - Highlighted words are found from the PDF itself and marked `[[ ]]` in the text, so a
   highlighted answer does not depend on the model's eyesight. Highlighting is removed
   from cut-out figures.
+- Word files are read from their XML, once, at the time of upload: automatic numbers are
+  worked out, pictures are taken out and numbered, highlighted or red and green text is
+  marked. They are cut into blocks, at questions where possible, each headed by what stood
+  above it. EMF and WMF drawings and charts cannot be read, and text boxes drawn over a
+  picture are not part of it: the reviewer is told, and can upload a picture instead.
+- Photos and scans become one PDF, in the order of their file names.
+- Answers listed after the questions in the same file are read as a key, from the page
+  given in the plan (`answers_from`). They find their question by part and number, or by
+  the source line.
+- Names are compared without regard to case, signs or look-alike Cyrillic letters.
+- A question whose source is in the archive already cannot be approved; it is linked.
 - When a paper's numbering starts again (USABO Part C), the archive number continues and
   the label keeps the part ("C 1").
 
@@ -54,11 +68,13 @@ Progress is kept in the database, so a job continues after a deployment.
 - Toronto 2026: 50 questions, separate key.
 - USABO 2018 Semifinal: 120 choice questions with highlighted answers, then Part C with
   3 written questions, numbered from 1 again and without answers.
-- "Cell theory" (Word, stage 3): about 16,000 paragraphs of textbook, IBO, BBO and other
-  questions in English, Russian and Kyrgyz. It mixes many sources, so "one import is one
-  paper" does not fit it; stage 3 needs a source for each question.
+- "Cell theory" (Word): 1,196 numbered items in 31 lists, in English and Russian with
+  Kyrgyz headings; about half name a source, such as "2005 – А – 056 (ЭАБО)". The answers
+  follow in the same file, from block 116 of 118. ЭАБО is the IBO; ВОБ appears to be the
+  All-Russian olympiad (not the British one). The rest are textbook questions.
 
 ## Still to check
 
 Import the two PDFs on dev with the real model. Expect 50 and 123 questions, Toronto's
-answers equal to its key, and USABO's equal to the highlighted options.
+answers equal to its key, and USABO's equal to the highlighted options. Then the Word
+file: about 220 requests to the model, so try it last.
