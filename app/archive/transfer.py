@@ -1,4 +1,4 @@
-"""Copy the IBO archive between environments (for example production to dev).
+"""Copy the question archive between environments (for example production to dev).
 
 The archive is parsed from source PDFs that only live on one machine, so the
 other environments cannot rebuild it. This module dumps every ``ibo_*`` table to
@@ -21,6 +21,7 @@ from typing import IO, Iterator
 from sqlalchemy import Table, delete, func, select, text, update
 from sqlalchemy.engine import Connection
 
+from app.archive.olympiads import IBO, STARTING_LIST
 from app.db import Base
 
 FORMAT = "nbo-archive-v1"
@@ -141,6 +142,17 @@ def load(conn: Connection, stream: IO[bytes]) -> dict[str, int]:
     for table in reversed(tables):
         conn.execute(delete(table))
 
+    # Dumps made before other olympiads were added hold IBO papers only.
+    ibo_id = None
+    if "ibo_olympiads" not in header.get("tables", []):
+        olympiads = by_name["ibo_olympiads"]
+        now = dt.datetime.now(dt.timezone.utc)
+        conn.execute(olympiads.insert(), [
+            {"code": code, "name": name, "country": country, "created_at": now, "updated_at": now}
+            for code, name, country in STARTING_LIST
+        ])
+        ibo_id = conn.scalar(select(olympiads.c.id).where(olympiads.c.code == IBO))
+
     pending: dict[str, list[tuple[object, dict]]] = {}
     buffer: dict[str, list[dict]] = {}
     sizes: dict[str, int] = {}
@@ -157,6 +169,8 @@ def load(conn: Connection, stream: IO[bytes]) -> dict[str, int]:
         name = item["t"]
         table = by_name[name]
         row = {k: _decode(v) for k, v in item["r"].items()}
+        if ibo_id is not None and name == "ibo_exams":
+            row["olympiad_id"] = ibo_id
         for col in late.get(name, []):
             if row.get(col) is not None:
                 pending.setdefault(name, []).append((row["id"], {col: row[col]}))

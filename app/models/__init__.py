@@ -18,7 +18,9 @@ from app.models.archive import (
     IboSourceDocument,
     IboSourcePage,
     IboTextVariant,
+    Olympiad,
 )
+from app.models.imports import ImportFile, ImportJob, ImportPicture, ImportQuestion, ImportTask
 from app.models.issue import Issue, IssueAttachment
 from app.models.media import MediaFile
 from app.models.attempt import Attempt, AttemptAnswer, AttemptEvent
@@ -108,8 +110,14 @@ __all__ = [
     "IboSourceDocument",
     "IboSourcePage",
     "IboTextVariant",
+    "ImportFile",
+    "ImportJob",
+    "ImportPicture",
+    "ImportQuestion",
+    "ImportTask",
     "IpRecord",
     "LoginEvent",
+    "Olympiad",
     "PasswordResetToken",
     "Question",
     "QuestionReview",

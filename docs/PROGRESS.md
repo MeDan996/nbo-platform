@@ -33,8 +33,13 @@ issue, test and migration figures are out of date.
   migrations only need to set the status.
 - API tokens (Administration, API tokens) let a script or assistant read the issues
   list and, if allowed, report issues and change their status. See [API.md](API.md).
-  Built 23 Dec, not yet in production.
-- 303 tests pass, 2 are skipped. One migration head: `e9f0a1b2c3d4`.
+  In
+  production since 23 Dec (`828e92e`).
+- The archive can hold papers of any olympiad: stage 1 of [IMPORT_PLAN.md](IMPORT_PLAN.md),
+  on `dev` since 23 Dec and not yet in production. The tables keep their `ibo_` names.
+- Question banks can be imported (stages 2 and 3 of the same plan), on `dev` since 24 Dec.
+  Uses the text model (`AZURE_OPENAI_*`), which has to be able to read pictures.
+- 398 tests pass, 2 are skipped. One migration head: `c4e5f6a7b8d9`.
 
 **Working on the next issues**
 

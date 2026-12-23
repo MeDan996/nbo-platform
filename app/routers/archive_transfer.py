@@ -1,4 +1,4 @@
-"""Admin-only export and import of the IBO archive between environments."""
+"""Admin-only export and import of the question archive between environments."""
 from __future__ import annotations
 
 import datetime as dt

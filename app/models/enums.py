@@ -125,3 +125,41 @@ class IssueStatus(StrEnum):
     SUBMITTED = "submitted"
     WORKING_ON = "working_on"
     DONE = "done"
+
+
+class ImportStatus(StrEnum):
+    PLANNING = "planning"        # the model is looking through the files
+    PLAN_FAILED = "plan_failed"
+    PLANNED = "planned"          # a person has to confirm the plan
+    EXTRACTING = "extracting"
+    INCOMPLETE = "incomplete"    # some pages could not be read: try again or go on
+    SUGGESTING = "suggesting"    # the model is proposing answers the files lack
+    READY = "ready"              # the uploader looks it over and sends it for review
+    IN_REVIEW = "in_review"
+    DONE = "done"                # every question was approved or rejected
+
+
+class FileRole(StrEnum):
+    QUESTIONS = "questions"                    # with or without answers marked
+    ANSWER_KEY = "answer_key"                  # answers or solutions without the questions
+    IGNORE = "ignore"
+
+
+class TaskKind(StrEnum):
+    PLAN = "plan"
+    QUESTIONS = "questions"
+    ANSWERS = "answers"
+    SUGGEST = "suggest"
+
+
+class TaskStatus(StrEnum):
+    WAITING = "waiting"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class ImportQuestionStatus(StrEnum):
+    WAITING = "waiting"
+    APPROVED = "approved"
+    REJECTED = "rejected"

@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # Names a non-production deployment (for example "dev"). When set, every page
     # shows a banner saying so and asks search engines not to index it.
     env_label: str = ""
+    # How many requests for question bank imports run at the same time. 0 turns
+    # the background work off.
+    import_workers: int = 3
     # The Azure OpenAI deployment that features such as the editor's translate
     # button call. Unless all three are set, those features are switched off.
     azure_openai_api_key: str = Field("", validation_alias="AZURE_OPENAI_API_KEY")

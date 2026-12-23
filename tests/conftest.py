@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base, get_db, utcnow
+from app.config import settings
 from app.main import app
 from app.models.content import Question, QuestionTranslation, Statement, StatementTranslation, Topic, TopicTranslation
 from app.models.enums import (
@@ -23,6 +24,9 @@ from app.models.enums import (
 from app.models.exam import Exam, ExamQuestion, ExamSection
 from app.models.user import School, User
 from app.services.auth import hash_password, issue_session
+
+# Tests run the import work themselves, step by step, on their own database.
+settings.import_workers = 0
 
 
 @pytest.fixture()

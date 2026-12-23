@@ -1,4 +1,5 @@
 """Authors pick an IBO archive question and get a pre-filled, editable draft."""
+from app.archive.olympiads import get_ibo
 from app.models.archive import (
     IboAnswer,
     IboAsset,
@@ -20,7 +21,7 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"1" * 64
 
 def make_archive_question(db) -> IboQuestion:
     ensure_topics(db)
-    exam = IboExam(year=2013, paper_code="A", title="IBO 2013 Theoretical Exam 1", language="en",
+    exam = IboExam(olympiad_id=get_ibo(db).id, year=2013, paper_code="A", title="IBO 2013 Theoretical Exam 1", language="en",
                    extra={})
     db.add(exam)
     db.flush()

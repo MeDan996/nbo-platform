@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
+{% from "creative/imports/_status.html" import job_badge %}
+{% block title %}{{ t('import.title') }}{% endblock %}
+{% block content %}
+<div class="wrap page">
+  <a class="text-small" href="/creative">← {{ t('creative.title') }}</a>
+  <h1 style="margin:8px 0 4px">{{ t('import.title') }}</h1>
+  <p class="text-muted">{{ t('import.intro') }}</p>
+
+  {% if error %}<div class="flash flash-error" role="alert">{{ (error_file ~ ': ') if error_file }}{{ t(error) }}</div>{% endif %}
+  {% if not configured %}<div class="flash flash-warn">{{ t('import.error.not_configured') }}</div>{% endif %}
+
+  <div class="card" style="margin:16px 0">
+    <h2 style="font-size:18px">{{ t('import.new') }}</h2>
+    <form method="post" action="/creative/imports" enctype="multipart/form-data">
+      <div class="field">
+        <label for="files">{{ t('import.files') }}</label>
+        <input id="files" name="files" type="file" multiple required accept="{{ accept }}">
+        <div class="field-hint">{{ t('import.files_hint', count=max_files, size=max_mb) }}</div>
+      </div>
+      <div class="field">
+        <label for="notes">{{ t('import.notes') }}</label>
+        <textarea id="notes" name="notes" rows="2" maxlength="2000"
+                  placeholder="{{ t('import.notes_placeholder') }}">{{ notes }}</textarea>
+      </div>
+      <button class="btn btn-primary" type="submit" {{ 'disabled' if not configured }}>{{ t('import.upload') }}</button>
+    </form>
+  </div>
+
+  <div class="card card-flush">
+    {% if jobs %}
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>{{ t('import.job') }}</th><th>{{ t('import.uploader') }}</th><th class="num">{{ t('import.questions') }}</th>
+        <th>{{ t('issues.status') }}</th><th>{{ t('issues.date') }}</th></tr></thead>
+      <tbody>
+      {% for job in jobs %}
+        <tr>
+          <td><a href="/creative/imports/{{ job.id }}" style="font-weight:600">{{ job.title }}</a></td>
+          <td class="text-small">{{ job.uploader.full_name if job.uploader else '—' }}</td>
+          <td class="num">{{ counts.get(job.id, '—') }}</td>
+          <td>{{ job_badge(job.status, t) }}</td>
+          <td class="nowrap text-small text-muted">{{ job.created_at | localtime }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}{{ empty_state(t('import.empty')) }}{% endif %}
+  </div>
+</div>
+{% endblock %}

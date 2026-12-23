@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import UPLOAD_DIR, settings
 from app.db import Base, engine, get_db
-from app.routers import admin, api, api_tokens, archive, archive_transfer, auth, creative, issues, media, practice, public, survival, userstats
+from app.routers import admin, api, api_tokens, archive, archive_transfer, auth, creative, imports, issues, media, practice, public, survival, userstats
 from app.templating import templates
 
 log = logging.getLogger("nbo")
@@ -55,6 +55,15 @@ def _seed_topics() -> None:
 
     with SessionLocal() as db:
         ensure_topics(db)
+        db.commit()
+
+
+def _seed_olympiads() -> None:
+    from app.archive.olympiads import ensure_olympiads
+    from app.db import SessionLocal
+
+    with SessionLocal() as db:
+        ensure_olympiads(db)
         db.commit()
 
 
@@ -110,10 +119,16 @@ async def lifespan(_app: FastAPI):
         _run_migrations()
     _stamp_resolved_issues()
     _seed_topics()
+    _seed_olympiads()
     _assign_section_groups()
     _bootstrap_admin()
+    from app.db import SessionLocal
+    from app.services.imports import worker
+
+    worker.start(SessionLocal)
     log.info("NBO platform ready (db=%s)", engine.url)
     yield
+    worker.stop()
 
 
 def create_app() -> FastAPI:
@@ -137,6 +152,7 @@ def create_app() -> FastAPI:
     app.include_router(archive.router)
     app.include_router(archive_transfer.router)
     app.include_router(creative.router)
+    app.include_router(imports.router)
     app.include_router(userstats.router)
     app.include_router(issues.router)
     app.include_router(admin.router)
