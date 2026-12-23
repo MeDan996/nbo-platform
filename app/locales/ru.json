@@ -474,7 +474,7 @@
   "import.role.ignore": "Не использовать",
   "import.answers": "Ответы",
   "import.parts": "Части",
-  "import.start": "Прочитать задания",
+  "import.start": "Поручить LLM прочитать задания",
   "import.found": "Найдено заданий: {count}",
   "import.missing": "Пропущенные номера",
   "import.help.ready": "Просмотрите задания, исправьте ошибки и отправьте на рецензию.",

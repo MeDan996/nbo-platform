@@ -474,7 +474,7 @@
   "import.role.ignore": "Ignore",
   "import.answers": "Answers",
   "import.parts": "Parts",
-  "import.start": "Read the questions",
+  "import.start": "Let LLM read questions",
   "import.found": "{count} questions found",
   "import.missing": "Missing numbers",
   "import.help.ready": "Look through the questions, correct what is wrong, then send them for review.",

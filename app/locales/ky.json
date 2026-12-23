@@ -474,7 +474,7 @@
   "import.role.ignore": "Колдонбоо",
   "import.answers": "Жооптор",
   "import.parts": "Бөлүктөр",
-  "import.start": "Тапшырмаларды окуу",
+  "import.start": "LLM тапшырмаларды окусун",
   "import.found": "Табылган тапшырмалар: {count}",
   "import.missing": "Жок номерлер",
   "import.help.ready": "Тапшырмаларды карап, каталарды оңдоп, рецензияга жөнөтүңүз.",
