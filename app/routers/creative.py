@@ -28,12 +28,14 @@ from app.models.enums import (
     Difficulty,
     ExamMode,
     ExamStatus,
+    ImportStatus,
     QuestionStatus,
     QuestionType,
     ReviewDecision,
     Role,
 )
 from app.models.archive import IboQuestion
+from app.models.imports import ImportJob
 from app.models.exam import Exam, ExamQuestion, ExamSection
 from app.models.media import MediaFile
 from app.models.security import AuditLog
@@ -129,6 +131,8 @@ def creative_home(ctx: PageContext = Depends(get_context)):
         counts=counts,
         pending_review=pending_review,
         my_exams=my_exams,
+        pending_imports=int(db.scalar(select(func.count(ImportJob.id)).where(
+            ImportJob.status == ImportStatus.IN_REVIEW)) or 0) if user.can(Role.REVIEWER) else 0,
         archive_count=int(db.scalar(select(func.count(IboQuestion.id))) or 0),
         template_count=int(
             db.scalar(

@@ -9,7 +9,10 @@
       <h1 style="margin-bottom:4px">{{ t('archive.title') }}</h1>
       <p class="text-muted">{{ t('archive.subtitle') }}</p>
     </div>
-    {% if user.can('reviewer') %}<a class="btn btn-sm btn-outline" href="/creative/archive/olympiads">{{ t('olympiads.title') }}</a>{% endif %}
+    <div class="row" style="gap:8px">
+      <a class="btn btn-sm btn-outline" href="/creative/imports">{{ t('import.title') }}</a>
+      {% if user.can('reviewer') %}<a class="btn btn-sm btn-outline" href="/creative/archive/olympiads">{{ t('olympiads.title') }}</a>{% endif %}
+    </div>
   </div>
 
   <form method="get" class="card row row-wrap" data-autofilter style="margin:14px 0;gap:10px;align-items:flex-end">

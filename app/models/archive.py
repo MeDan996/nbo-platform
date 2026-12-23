@@ -60,7 +60,7 @@ JsonType = JSON().with_variant(JSONB(), "postgresql")
 # --- vocabularies (documentation + importer validation, not DB constraints) ---
 DOCUMENT_ROLES = ("questions", "questions_with_solutions", "answer_key", "answer_sheet")
 TEXT_LAYERS = ("native", "embedded_ocr", "ocr", "none")
-QUESTION_FORMATS = ("true_false", "single_choice", "numeric_choice", "gap_fill", "mixed", "other")
+QUESTION_FORMATS = ("true_false", "single_choice", "multiple_choice", "numeric_choice", "gap_fill", "mixed", "other")
 QUESTION_STATUSES = ("active", "cancelled", "disputed")
 ELEMENT_ROLES = (
     "paragraph",       # body text of the stem
@@ -74,7 +74,7 @@ ELEMENT_ROLES = (
     "appendix",        # extra material after the statements
     "note",            # anything else
 )
-ITEM_TYPES = ("true_false", "single_choice", "numeric", "gap", "text")
+ITEM_TYPES = ("true_false", "single_choice", "multiple_choice", "numeric", "gap", "text")
 EXPLANATION_KINDS = ("explanation", "commentary", "note", "reference")
 
 
@@ -310,10 +310,10 @@ class IboAnswer(Base):
     __tablename__ = "ibo_answers"
 
     item_id: Mapped[int] = mapped_column(ForeignKey("ibo_items.id", ondelete="CASCADE"), index=True)
-    # {"bool": true} | {"option": "C"} | {"number": 131, "unit": "bpm"} | {"text": "..."}
+    # {"bool": true} | {"option": "C"} | {"options": ["A", "C"]} | {"number": 131, "unit": "bpm"} | {"text": "..."}
     value: Mapped[dict] = mapped_column(JsonType)
     value_text: Mapped[str] = mapped_column(String(200))  # human-readable: "True", "150 bpm"
-    status: Mapped[str] = mapped_column(String(20), default="official")  # official|corrected|cancelled
+    status: Mapped[str] = mapped_column(String(20), default="official")  # official|corrected|cancelled|suggested
     source_document_id: Mapped[int | None] = mapped_column(
         ForeignKey("ibo_source_documents.id", ondelete="SET NULL")
     )

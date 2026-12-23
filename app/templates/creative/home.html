@@ -89,6 +89,8 @@
         <a href="/creative/questions">{{ t('nav.question_bank') }}</a>
         <a href="/creative/archive">{{ t('archive.title') }}
           {% if archive_count %}<span class="badge badge-purple">{{ archive_count }}</span>{% endif %}</a>
+        <a href="/creative/imports">{{ t('import.title') }}
+          {% if pending_imports %}<span class="badge badge-gold">{{ pending_imports }}</span>{% endif %}</a>
         <a href="/creative/questions?templates_only=1">{{ t('creative.templates') }}
           <span class="badge badge-purple">{{ template_count }}</span></a>
         {% if user.can('reviewer') or user.is_admin %}

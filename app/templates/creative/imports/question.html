@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% from "creative/imports/_status.html" import warning, decision %}
+{% block title %}{{ job.title }} · {{ q.label }}{% endblock %}
+{% block head %}
+<style>
+  .imp { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; align-items:start; }
+  .imp-source { position:sticky; top:80px; max-height:calc(100vh - 100px); overflow:auto; }
+  .imp-source [data-page] { position:relative; }
+  .is-cropping { cursor:crosshair; touch-action:none; outline:2px solid var(--blue); }
+  .crop-frame { position:absolute; border:2px dashed var(--red); background:rgba(24,101,242,.12); pointer-events:none; }
+  .imp-source img { width:100%; display:block; border:1px solid var(--line); margin-bottom:10px; background:#fff; }
+  .imp-source pre { white-space:pre-wrap; font-size:13px; }
+  .imp-block { border:1px solid var(--line); border-radius:var(--radius); padding:12px; margin-bottom:10px; }
+  .imp-block img { max-width:100%; }
+  .imp-opt { display:grid; grid-template-columns:52px minmax(0,1fr); gap:8px; margin-bottom:6px; }
+  .imp-actions { position:sticky; bottom:0; background:var(--bg, #f7f8fa); padding:12px 0; }
+  @media (max-width: 900px) { .imp { grid-template-columns:minmax(0,1fr); } .imp-source { position:static; max-height:none; } }
+</style>
+{% endblock %}
+{% block content %}
+{% set base = '/creative/imports/' ~ job.id ~ '/questions/' %}
+<div class="wrap page">
+  <a class="text-small" href="/creative/imports/{{ job.id }}">← {{ job.title }}</a>
+  <div class="row-between row-wrap" style="margin:8px 0 14px;gap:10px">
+    <h1 style="margin:0">{{ t('import.question') }} {{ q.label or '?' }}</h1>
+    <div class="row" style="gap:8px">
+      {{ decision(row.status, t) }}
+      <span class="text-small text-muted">{{ number }} / {{ total }}</span>
+      {% if prev_id %}<a class="btn btn-sm btn-outline" href="{{ base ~ prev_id }}" aria-label="{{ t('import.previous') }}">←</a>{% endif %}
+      {% if next_id %}<a class="btn btn-sm btn-outline" href="{{ base ~ next_id }}" aria-label="{{ t('import.next') }}">→</a>{% endif %}
+    </div>
+  </div>
+  {% if request.query_params.get('saved') %}<div class="flash flash-success">{{ t('import.saved') }}</div>{% endif %}
+  {% if request.query_params.get('blocked') %}<div class="flash flash-error" role="alert">{{ t('import.blocked') }}</div>{% endif %}
+  {% if row.warnings and row.status.value == 'waiting' %}<div class="row row-wrap" style="gap:6px;margin-bottom:14px">{% for w in row.warnings %}{{ warning(w, t) }}{% endfor %}</div>{% endif %}
+
+  <div class="imp">
+    <div class="imp-source card">
+      <h2 style="font-size:16px">{{ t('import.source') }}{% if row.file %} · <span class="text-muted">{{ row.file.filename }}</span>{% endif %}</h2>
+      {% for n in pages %}<div data-page="{{ n }}"><img draggable="false" src="/creative/imports/{{ job.id }}/files/{{ row.file_id }}/pages/{{ n }}.png" alt="{{ t('archive.page') }} {{ n }}"></div>{% endfor %}
+      {% for b in blocks %}<pre>{{ b.text }}</pre>{% endfor %}
+    </div>
+
+    {% if editable %}
+    <form method="post" action="{{ base ~ row.id }}">
+      <div class="card">
+        <div class="grid grid-2">
+          <div class="field"><label for="part">{{ t('import.part') }}</label><input id="part" name="part" maxlength="40" value="{{ q.part }}"></div>
+          <div class="field"><label for="number">{{ t('import.number') }}</label><input id="number" name="number" maxlength="20" value="{{ q.number }}"></div>
+          <div class="field"><label for="section">{{ t('archive.section') }}</label>
+            <select id="section" name="section"><option value="">—</option>
+              {% for s in sections %}<option value="{{ s }}" {{ 'selected' if q.section == s }}>{{ t('archive.group.' ~ s) }}</option>{% endfor %}</select></div>
+          <div class="field"><label for="points">{{ t('import.points') }}</label><input id="points" name="points" value="{{ q.points or '' }}"></div>
+        </div>
+
+        <h2 style="font-size:16px">{{ t('creative.stem') }}</h2>
+        <p class="field-hint" style="margin-top:0">{{ t('import.tags_hint') }}</p>
+        {% for b in q.stem %}
+          {% set n = loop.index0 %}
+          <div class="imp-block">
+            {% if b.kind == 'text' %}
+              <textarea name="stem__{{ n }}" rows="{{ [2 + (b.text | length) // 70 + b.text.count('\n'), 14] | min }}" aria-label="{{ t('creative.stem') }} {{ loop.index }}">{{ b.text }}</textarea>
+            {% elif b.kind == 'table' %}
+              <textarea class="mono" name="stem__{{ n }}" rows="{{ b.rows | length + 1 }}" aria-label="{{ t('import.table') }}">{% for r in b.rows %}{{ r | join(' | ') }}
+{% endfor %}</textarea>
+              <div class="field-hint">{{ t('import.table_hint') }}</div>
+            {% else %}
+              <img src="{{ base ~ row.id }}/figures/{{ n }}.png?v={{ b.box | join('-') }}" alt="{{ t('import.figure') }}">
+              <input type="hidden" id="box-{{ n }}" name="stem__{{ n }}__box">
+              <button class="btn btn-sm btn-outline" type="button" data-crop="box-{{ n }}" data-done="{{ t('import.crop_done') }}">{{ t('import.crop') }}</button>
+            {% endif %}
+            <label class="checkbox text-small" style="margin-top:8px"><input type="checkbox" name="stem__{{ n }}__remove" value="1"> {{ t('import.remove') }}</label>
+          </div>
+        {% endfor %}
+        <details><summary class="text-small">{{ t('import.add_text') }}</summary>
+          <textarea name="stem__new" rows="3" aria-label="{{ t('import.add_text') }}"></textarea></details>
+        {% if pages %}
+        <div style="margin-top:12px"><input type="hidden" id="box-new" name="stem__new__box">
+          <button class="btn btn-sm btn-outline" type="button" data-crop="box-new" data-done="{{ t('import.crop_done') }}">{{ t('import.add_figure') }}</button>
+          <div class="field-hint">{{ t('import.crop_hint') }}</div></div>
+        {% endif %}
+      </div>
+
+      {% for item in q['items'] %}
+      {% set n = loop.index0 %}
+      <div class="card" style="margin-top:14px">
+        <div class="grid grid-2">
+          <div class="field"><label for="i{{ n }}l">{{ t('import.item') }}</label><input id="i{{ n }}l" name="item__{{ n }}__label" maxlength="10" value="{{ item.label }}"></div>
+          <div class="field"><label for="i{{ n }}t">{{ t('issues.type') }}</label>
+            <select id="i{{ n }}t" name="item__{{ n }}__type">{% for k in types %}<option value="{{ k }}" {{ 'selected' if k == item.type }}>{{ t('import.type.' ~ k) }}</option>{% endfor %}</select></div>
+        </div>
+        <div class="field"><label for="i{{ n }}x">{{ t('import.item_text') }}</label>
+          <textarea id="i{{ n }}x" name="item__{{ n }}__text" rows="{{ 1 + (item.text | length) // 70 }}">{{ item.text }}</textarea></div>
+        {% if item.options or item.type in ('single_choice', 'multiple_choice') %}
+        <div class="field"><span style="font-weight:700">{{ t('import.options') }}</span>
+          {% for o in item.options + [{'label': '', 'text': ''}] %}
+          <div class="imp-opt"><input name="item__{{ n }}__opt__{{ loop.index0 }}__label" maxlength="10" value="{{ o.label }}" aria-label="{{ t('import.option_label') }}">
+            <input name="item__{{ n }}__opt__{{ loop.index0 }}__text" value="{{ o.text | replace('\n', ' ') }}" aria-label="{{ t('import.option_text') }}"></div>
+          {% endfor %}</div>
+        {% endif %}
+        <div class="field"><label for="i{{ n }}a">{{ t('archive.answer') }}</label>
+          <input id="i{{ n }}a" name="item__{{ n }}__answer" value="{{ item.answer | replace('\n', ' ') }}">
+          {% if item.source %}<div class="field-hint">{{ t('import.source.' ~ item.source) }}{% if item.file_answer %} · {{ t('import.file_says', answer=item.file_answer) }}{% endif %}</div>{% endif %}
+          {% if item.source == 'suggested' %}
+            <div class="flash flash-warn" style="margin-top:8px">{{ item.reason }}
+              {% if decides %}<label class="checkbox" style="margin-top:8px"><input type="checkbox" name="item__{{ n }}__confirm" value="1"> {{ t('import.confirm_answer') }}</label>{% endif %}</div>
+          {% endif %}</div>
+        <div class="field" style="margin-bottom:0"><label for="i{{ n }}e">{{ t('creative.explanation') }}</label>
+          <textarea id="i{{ n }}e" name="item__{{ n }}__explanation" rows="{{ [2 + (item.explanation | length) // 70, 10] | min }}">{{ item.explanation }}</textarea></div>
+      </div>
+      {% endfor %}
+
+      <div class="card" style="margin-top:14px">
+        <div class="field" style="margin-bottom:0"><label for="explanation">{{ t('import.general_explanation') }}</label>
+          <textarea id="explanation" name="explanation" rows="2">{{ q.explanation }}</textarea></div>
+      </div>
+      <div class="imp-actions row row-wrap" style="gap:8px;justify-content:flex-end">
+        {% if decides %}<button class="btn btn-danger" name="action" value="reject" type="submit">{{ t('import.reject') }}</button>{% endif %}
+        <button class="btn btn-outline" name="action" value="save" type="submit">{{ t('common.save') }}</button>
+        {% if decides %}<button class="btn btn-success" name="action" value="approve" type="submit">{{ t('import.approve') }}</button>{% endif %}
+      </div>
+    </form>
+
+    {% else %}
+    <div>
+      <div class="card">
+        {% for b in q.stem %}
+          {% if b.kind == 'text' %}{{ rich(b.text) | safe }}
+          {% elif b.kind == 'table' %}{{ table(b.rows) | safe }}
+          {% else %}<img src="{{ base ~ row.id }}/figures/{{ loop.index0 }}.png" alt="{{ t('import.figure') }}" style="max-width:100%">{% endif %}
+        {% endfor %}
+        {% for item in q['items'] %}
+          <div class="imp-block" style="margin-top:12px">
+            {% if item.label or item.text %}<b>{{ item.label }}</b> {{ rich(item.text) | safe }}{% endif %}
+            {% for o in item.options %}<div><b>{{ o.label }}.</b> {{ o.text | striptags }}</div>{% endfor %}
+            <div style="margin-top:8px">{{ t('archive.answer') }}: <b>{{ item.answer or '—' }}</b>
+              {% if item.source %}<span class="text-small text-muted">{{ t('import.source.' ~ item.source) }}</span>{% endif %}</div>
+            {% if item.explanation %}<div class="text-small text-muted" style="margin-top:6px">{{ rich(item.explanation) | safe }}</div>{% endif %}
+          </div>
+        {% endfor %}
+        {% if q.explanation %}<div class="text-small text-muted">{{ rich(q.explanation) | safe }}</div>{% endif %}
+      </div>
+      <div class="row" style="gap:8px;margin-top:12px">
+        {% if row.archive_question_id %}<a class="btn btn-outline" href="/creative/archive/{{ row.archive_question_id }}">{{ t('import.see_archive') }}</a>{% endif %}
+        {% if row.status.value == 'rejected' and user.can('reviewer') and (user.is_admin or job.uploader_id != user.id) %}
+          <form method="post" action="{{ base ~ row.id }}"><button class="btn btn-outline" name="action" value="reopen" type="submit">{{ t('import.reopen') }}</button></form>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if editable and pages %}<script src="{{ asset('static/js/import-crop.js') }}"></script>{% endif %}
+{% endblock %}

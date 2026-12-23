@@ -20,6 +20,7 @@ from app.models.archive import (
     IboTextVariant,
     Olympiad,
 )
+from app.models.imports import ImportFile, ImportJob, ImportQuestion, ImportTask
 from app.models.issue import Issue, IssueAttachment
 from app.models.media import MediaFile
 from app.models.attempt import Attempt, AttemptAnswer, AttemptEvent
@@ -109,6 +110,10 @@ __all__ = [
     "IboSourceDocument",
     "IboSourcePage",
     "IboTextVariant",
+    "ImportFile",
+    "ImportJob",
+    "ImportQuestion",
+    "ImportTask",
     "IpRecord",
     "LoginEvent",
     "Olympiad",

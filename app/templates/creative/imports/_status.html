@@ -1,0 +1,15 @@
+{% macro job_badge(status, t) %}
+{% set colour = {'planning': 'blue', 'extracting': 'blue', 'suggesting': 'blue', 'plan_failed': 'red', 'incomplete': 'red',
+                 'planned': 'gold', 'ready': 'gold', 'in_review': 'purple', 'done': 'green'} %}
+<span class="badge badge-{{ colour[status.value] }}">{{ t('import.status.' ~ status.value) }}</span>
+{% endmacro %}
+
+{% macro warning(w, t) %}
+<span class="badge {{ 'badge-gold' if w.code in ('suggested', 'no_figure') else 'badge-red' }}">
+  {{- (w.item ~ ': ') if w.item }}{{ t('import.warning.' ~ w.code) }}{{ (' (' ~ w.answer ~ ')') if w.answer -}}
+</span>
+{% endmacro %}
+
+{% macro decision(status, t) %}
+<span class="badge badge-{{ {'waiting': 'outline', 'approved': 'green', 'rejected': 'red'}[status.value] }}">{{ t('import.decision.' ~ status.value) }}</span>
+{% endmacro %}

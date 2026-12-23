@@ -14,7 +14,7 @@ one onto the other:
     T/F items + official answers              -> statements (is_true)
     per-item explanations                     -> statement explanation
     question-level explanations + references  -> general explanation
-    choice items                              -> MCQ_SINGLE options
+    choice items                              -> MCQ_SINGLE or MCQ_MULTI options
 
 The editor holds one set of options or statements per question. Any other part is
 written into the stem, and its answer into the general explanation, where students
@@ -63,7 +63,7 @@ _SECTION_TOPICS = [
 
 
 def rich_to_markdown(rich: str | None) -> str:
-    """Archive inline markup (<i> <b> <sub> <sup> <br>) -> the editor's Markdown subset."""
+    """Archive inline markup (<i> <b> <u> <sub> <sup> <br>) -> the editor's Markdown subset."""
     if not rich:
         return ""
     s = rich.replace("<br>", "\n")
@@ -74,7 +74,7 @@ def rich_to_markdown(rich: str | None) -> str:
         s = re.sub(rf"<{tag}>(\s*)(.*?)(\s*)</{tag}>",
                    lambda m, k=mark: f"{m.group(1)}{k}{m.group(2)}{k}{m.group(3)}" if m.group(2) else m.group(1),
                    s, flags=re.S)
-    s = re.sub(r"<[^>]+>", "", s)
+    s = re.sub(r"<(?!/?u>)[^>]+>", "", s)  # the editor writes underlining as <u> too
     return html.unescape(s).strip()
 
 
@@ -147,9 +147,14 @@ def build_draft(db: Session, archive_q: IboQuestion, author_id: int) -> Question
         if e.parent_id is not None:
             children.setdefault(e.parent_id, []).append(e)
 
-    choice_items = [i for i in archive_q.items if i.item_type == "single_choice"]
+    choice_items = [i for i in archive_q.items if i.item_type in ("single_choice", "multiple_choice")]
     tf_items = [i for i in archive_q.items if i.item_type == "true_false"]
-    qtype = QuestionType.MCQ_SINGLE if choice_items and not tf_items else QuestionType.TF_BLOCK
+    if tf_items or not choice_items:
+        qtype = QuestionType.TF_BLOCK
+    elif choice_items[0].item_type == "multiple_choice":
+        qtype = QuestionType.MCQ_MULTI
+    else:
+        qtype = QuestionType.MCQ_SINGLE
 
     topic = topic_for_question(db, archive_q)
     source = slug(archive_q.exam.olympiad.code)
@@ -210,7 +215,7 @@ def build_draft(db: Session, archive_q: IboQuestion, author_id: int) -> Question
             stem_parts.append(f"*{rich_to_markdown(e.text)}*")
 
     # Parts the editor cannot hold natively are kept in the text.
-    main_choice = choice_items[0] if qtype is QuestionType.MCQ_SINGLE else None
+    main_choice = choice_items[0] if qtype is not QuestionType.TF_BLOCK else None
     extra_items = [i for i in archive_q.items if i.item_type != "true_false" and i is not main_choice]
     extra_answers: list[str] = []
     for it in extra_items:
@@ -252,12 +257,13 @@ def build_draft(db: Session, archive_q: IboQuestion, author_id: int) -> Question
         db.add(q_trs[locale])
 
     # ---- statements --------------------------------------------------------
-    if qtype is QuestionType.MCQ_SINGLE:
+    if main_choice is not None:
         item = choice_items[0]
         ans = _official(item)
-        correct = (ans.value or {}).get("option") if ans else None
+        value = (ans.value or {}) if ans else {}
+        correct = value.get("options") or [value.get("option")]
         # With no answer nothing is ticked, and the question cannot be submitted.
-        rows = [(rich_to_markdown(o.text), o.label == correct) for o in item.options]
+        rows = [(rich_to_markdown(o.text), o.label in correct) for o in item.options]
         prompt = rich_to_markdown(item.text)
         if prompt:
             q_trs[loc].stem = (q_trs[loc].stem + "\n\n" + prompt).strip()

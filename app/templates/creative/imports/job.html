@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% from "creative/imports/_status.html" import job_badge, warning, decision %}
+{% block title %}{{ job.title }}{% endblock %}
+{% block head %}{% if working %}<meta http-equiv="refresh" content="8">{% endif %}{% endblock %}
+{% block content %}
+{% set st = job.status.value %}
+<div class="wrap page">
+  <a class="text-small" href="/creative/imports">← {{ t('import.title') }}</a>
+  <div class="row-between row-wrap" style="margin:8px 0 14px;gap:10px">
+    <h1 style="margin:0">{{ job.title }}</h1>
+    {{ job_badge(job.status, t) }}
+  </div>
+  {% if error %}<div class="flash flash-error" role="alert">{{ t(error) }}</div>{% endif %}
+
+  {% if working %}
+    <div class="card" role="status">
+      <b>{{ t('import.working.' ~ st) }}</b>
+      <div class="progress" style="margin:12px 0"><span class="fill-proficient"
+           style="width:{{ (100 * progress[0] / progress[1]) | round if progress[1] else 0 }}%"></span></div>
+      <p class="text-muted text-small" style="margin:0">{{ t('import.steps', done=progress[0], total=progress[1]) }}
+        {{ t('import.leave_page') }}</p>
+      {% if retrying %}<p class="text-small" style="margin:8px 0 0">{{ t('import.retrying') }} {{ t('import.reason.' ~ retrying) }}</p>{% endif %}
+    </div>
+  {% endif %}
+
+  {% if st in ('plan_failed', 'incomplete') %}
+    <div class="flash flash-error">
+      <b>{{ t('import.' ~ st) }}</b>
+      <ul style="margin:6px 0 0">{% for name, spec, reason in failed %}
+        <li>{% if name %}{{ name }}, {{ t('import.pages') }} {{ spec.first }}–{{ spec.last }}: {% endif %}{{ t('import.reason.' ~ (reason or 'failed')) }}</li>
+      {% endfor %}</ul>
+    </div>
+    {% if manages %}
+    <div class="row" style="gap:8px;margin-top:12px">
+      <form method="post" action="/creative/imports/{{ job.id }}/retry"><button class="btn btn-primary" type="submit">{{ t('import.retry') }}</button></form>
+      {% if st == 'incomplete' %}
+      <form method="post" action="/creative/imports/{{ job.id }}/continue"><button class="btn btn-outline" type="submit">{{ t('import.continue') }}</button></form>
+      {% endif %}
+    </div>
+    {% endif %}
+  {% endif %}
+
+  {% if st == 'planned' %}
+  {% set known = (olympiads | selectattr('code', 'equalto', plan.olympiad) | map(attribute='id') | first) %}
+  <form class="card" method="post" action="/creative/imports/{{ job.id }}/plan">
+    <h2 style="font-size:18px">{{ t('import.plan') }}</h2>
+    <p class="text-muted">{{ t('import.plan_hint') }}</p>
+    {% if plan.remarks %}<div class="flash flash-warn">{{ plan.remarks }}</div>{% endif %}
+    {% if not known %}<div class="flash flash-warn">{{ t('import.unknown_olympiad', name=plan.olympiad_name or '?') }}
+      {% if user.can('reviewer') %}<a href="/creative/archive/olympiads">{{ t('olympiads.add') }}</a>{% endif %}</div>{% endif %}
+    <div class="grid grid-3" style="margin-top:14px">
+      <div class="field"><label for="olympiad_id">{{ t('archive.olympiad') }}</label>
+        <select id="olympiad_id" name="olympiad_id" required>
+          <option value="">—</option>
+          {% for o in olympiads %}<option value="{{ o.id }}" {{ 'selected' if o.id == (job.olympiad_id or known) }}>{{ o.code }} · {{ o.name }}</option>{% endfor %}
+        </select></div>
+      <div class="field"><label for="year">{{ t('archive.year') }}</label>
+        <input id="year" name="year" type="number" min="1950" max="2100" required value="{{ job.year or plan.year or '' }}"></div>
+      <div class="field"><label for="paper_code">{{ t('archive.paper') }}</label>
+        <input id="paper_code" name="paper_code" maxlength="40" required value="{{ job.paper_code or plan.paper }}"></div>
+      <div class="field"><label for="language">{{ t('common.language') }}</label>
+        {% set lang = job.language or (plan.files | map(attribute='language') | first | default('en', true)) %}
+        <select id="language" name="language">
+          {% for loc in locales %}<option value="{{ loc.code }}" {{ 'selected' if loc.code == lang }}>{{ loc.name }}</option>{% endfor %}
+          {% if lang not in (locales | map(attribute='code') | list) %}<option value="{{ lang }}" selected>{{ lang }}</option>{% endif %}
+        </select></div>
+      <div class="field"><label for="expected_questions">{{ t('import.expected') }}</label>
+        <input id="expected_questions" name="expected_questions" type="number" min="0" max="9999" value="{{ job.expected_questions or plan.expected_questions or '' }}"></div>
+    </div>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>{{ t('import.file') }}</th><th class="num">{{ t('import.pages') }}</th><th>{{ t('import.contents') }}</th><th>{{ t('import.role') }}</th></tr></thead>
+      <tbody>{% for f in job.files %}
+        {% set seen = (plan.files | selectattr('file', 'equalto', loop.index) | first) %}
+        <tr><td>{{ f.filename }}</td><td class="num">{{ f.page_count }}</td><td class="text-small text-muted">{{ seen.summary if seen }}</td>
+          <td><select name="role__{{ f.id }}" aria-label="{{ t('import.role') }}: {{ f.filename }}" style="width:auto">
+            {% for r in roles %}<option value="{{ r.value }}" {{ 'selected' if r.value == ((seen.role if seen else f.role.value) if not error else f.role.value) }}>{{ t('import.role.' ~ r.value) }}</option>{% endfor %}
+          </select></td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% if plan.answers %}<p style="margin:14px 0 0"><b>{{ t('import.answers') }}:</b> {{ plan.answers }}</p>{% endif %}
+    {% if plan.parts and plan.parts | length > 1 %}
+    <p style="margin:6px 0 0"><b>{{ t('import.parts') }}:</b>
+      {% for p in plan.parts %}{{ p.name }} ({{ p.first_number }}–{{ p.last_number }}, {{ t('import.pages') }} {{ p.first_page }}–{{ p.last_page }}){{ '; ' if not loop.last }}{% endfor %}</p>
+    {% endif %}
+    <div class="field" style="margin-top:14px"><label for="notes">{{ t('import.notes') }}</label>
+      <textarea id="notes" name="notes" rows="2" maxlength="2000">{{ job.notes }}</textarea></div>
+    {% if manages %}<button class="btn btn-primary" type="submit">{{ t('import.start') }}</button>{% endif %}
+  </form>
+  {% endif %}
+
+  {% if questions %}
+    <div class="card" style="margin-bottom:16px">
+      <div class="row-between row-wrap" style="gap:12px">
+        <div>
+          <b>{{ t('import.found', count=questions | length) }}</b>
+          {% if job.expected_questions and job.expected_questions != questions | length %}
+            <span class="badge badge-red">{{ t('import.expected') }}: {{ job.expected_questions }}</span>{% endif %}
+          {% if missing %}<div class="text-small" style="margin-top:6px;color:var(--red)">{{ t('import.missing') }}: {{ missing | join(', ') }}</div>{% endif %}
+          <div class="text-small text-muted" style="margin-top:6px">{{ t('import.help.' ~ ('decide' if decides else st)) if st in ('ready', 'in_review', 'done') }}</div>
+        </div>
+        {% if st == 'ready' and manages %}
+          <form method="post" action="/creative/imports/{{ job.id }}/send"><button class="btn btn-success" type="submit">{{ t('import.send') }}</button></form>
+        {% elif decides and waiting %}
+          <a class="btn btn-primary" href="/creative/imports/{{ job.id }}/questions/{{ (questions | selectattr('status.value', 'equalto', 'waiting') | first).id }}">{{ t('import.review', count=waiting) }}</a>
+        {% elif st == 'done' %}
+          <a class="btn btn-outline" href="/creative/archive?olympiad={{ job.olympiad.code | urlencode if job.olympiad }}&amp;year={{ job.year }}">{{ t('import.see_archive') }}</a>
+        {% endif %}
+      </div>
+    </div>
+    <div class="card card-flush"><div class="table-wrap"><table class="data">
+      <thead><tr><th>#</th><th>{{ t('creative.stem') }}</th><th>{{ t('archive.answer') }}</th><th></th></tr></thead>
+      <tbody>{% for row in questions %}
+        <tr>
+          <td class="nowrap"><a href="/creative/imports/{{ job.id }}/questions/{{ row.id }}" style="font-weight:600">{{ row.data.label or '?' }}</a></td>
+          <td><a href="/creative/imports/{{ job.id }}/questions/{{ row.id }}" style="color:inherit">{{ excerpt(row.data) }}</a>
+            {% if row.warnings and row.status.value == 'waiting' %}<div class="row row-wrap" style="gap:4px;margin-top:4px">{% for w in row.warnings %}{{ warning(w, t) }}{% endfor %}</div>{% endif %}</td>
+          <td class="text-small mono">{{ (row.data['items'] | map(attribute='answer') | join(' · ')) | excerpt(40) }}</td>
+          <td class="text-right">{{ decision(row.status, t) }}</td>
+        </tr>
+      {% endfor %}</tbody>
+    </table></div></div>
+  {% elif st in ('ready', 'in_review', 'done') %}
+    <div class="flash flash-warn">{{ t('import.error.nothing_found') }}</div>
+  {% endif %}
+
+  {% if manages %}
+  <form method="post" action="/creative/imports/{{ job.id }}/delete" style="margin-top:22px"
+        data-confirm="{{ t('import.delete_confirm') }}" onsubmit="return confirm(this.dataset.confirm)">
+    <button class="btn btn-sm btn-ghost" type="submit">{{ t('import.delete') }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

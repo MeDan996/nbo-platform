@@ -73,11 +73,16 @@ def ask_json(
     schema: dict,
     max_tokens: int = 32_000,
     image: tuple[bytes, str] | None = None,
+    images: list[tuple[str, bytes]] | None = None,
+    timeout: float | None = None,
 ) -> dict:
     """Send one request and return the reply, which follows `schema`.
 
     `task` names the request in the logs and in the schema. `image` is a picture
-    the model reads along with `user`, as its bytes and MIME type.
+    the model reads along with `user`, as its bytes and MIME type. `images` are
+    several PNG pictures, each with the caption that says what it is.
+    `timeout` is for work done in the background: it allows a longer wait, in
+    seconds, and leaves trying again to the caller.
     """
     content: str | list = user
     if image:
@@ -87,8 +92,17 @@ def ask_json(
             {"type": "text", "text": user},
             {"type": "image_url", "image_url": {"url": url}},
         ]
+    elif images:
+        content = [{"type": "text", "text": user}]
+        for caption, data in images:
+            url = f"data:image/png;base64,{base64.b64encode(data).decode()}"
+            content.append({"type": "text", "text": caption})
+            content.append({"type": "image_url", "image_url": {"url": url, "detail": "high"}})
+    client = _client()
+    if timeout:
+        client = client.with_options(timeout=timeout, max_retries=0)
     with _named_errors(task):
-        completion = _client().chat.completions.create(
+        completion = client.chat.completions.create(
             model=settings.azure_openai_deployment,
             messages=[
                 {"role": "system", "content": system},
