@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -100,7 +101,7 @@ class Question(Base):
         ForeignKey("questions.id", ondelete="SET NULL")
     )
     template_of: Mapped["Question | None"] = relationship(remote_side="Question.id")
-    # The IBO archive question (app.models.archive) this draft was built from.
+    # The archive question (app.models.archive) this draft was built from.
     archive_question_id: Mapped[int | None] = mapped_column(
         ForeignKey("ibo_questions.id", ondelete="SET NULL", name="fk_questions_archive_question_id"),
         index=True,
@@ -224,6 +225,8 @@ class Statement(Base):
     order: Mapped[int] = mapped_column(Integer, default=0)
     label: Mapped[str] = mapped_column(String(4), default="A")  # A, B, C, D
     is_true: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The source gave no answer, so `is_true` means nothing until an author sets it.
+    needs_answer: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Keeps the statement in position when the rest of the block is shuffled.
     pin_position: Mapped[bool] = mapped_column(Boolean, default=False)
 

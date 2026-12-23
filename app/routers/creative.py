@@ -279,7 +279,7 @@ def clone_question(question_id: int, ctx: PageContext = Depends(get_context)):
     for st in source.statements:
         copy = Statement(
             question_id=clone.id, order=st.order, label=st.label,
-            is_true=st.is_true, pin_position=st.pin_position,
+            is_true=st.is_true, needs_answer=st.needs_answer, pin_position=st.pin_position,
         )
         ctx.db.add(copy)
         ctx.db.flush()
@@ -406,7 +406,11 @@ async def save_question(
         tr.general_explanation = (form.get(f"explanation__{locale}") or "").strip() or None
 
     for statement in question.statements:
-        statement.is_true = form.get(f"st__{statement.id}__true") == "on"
+        truth = form.get(f"st__{statement.id}__true")
+        statement.is_true = truth == "on"
+        # Without an answer the editor offers True and False, neither chosen.
+        if truth in ("on", "off"):
+            statement.needs_answer = False
         statement.pin_position = form.get(f"st__{statement.id}__pin") == "on"
         st_by_locale = {tr.locale: tr for tr in statement.translations}
         for locale in settings.locales:
@@ -813,6 +817,8 @@ def question_warnings(question: Question) -> list[str]:
     if QuestionType(question.question_type) is not QuestionType.TF_BLOCK:
         return []
     truths = sum(1 for s in question.statements if s.is_true)
+    if any(s.needs_answer for s in question.statements):
+        return []
     if len(question.statements) > 2 and truths in (0, len(question.statements)):
         return ["Every statement has the same answer, which makes the block guessable."]
     return []
@@ -825,6 +831,9 @@ def question_problems(question: Question) -> list[str]:
     if qtype in (QuestionType.TF_BLOCK, QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI):
         if len(question.statements) < 2:
             problems.append("At least two statements are required.")
+        for statement in question.statements:
+            if statement.needs_answer:
+                problems.append(f"Statement {statement.label} has no answer. Choose True or False.")
         if qtype is QuestionType.MCQ_SINGLE:
             correct = sum(1 for s in question.statements if s.is_true)
             if correct != 1:

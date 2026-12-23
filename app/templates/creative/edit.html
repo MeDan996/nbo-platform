@@ -276,15 +276,26 @@
         </div>
 
         {% for statement in question.statements %}
-        <div class="st-card {{ 'is-true' if statement.is_true else 'is-false' }}" data-st-card>
+        <div class="st-card {{ '' if statement.needs_answer else 'is-true' if statement.is_true else 'is-false' }}" data-st-card>
           <div class="row-between" style="margin-bottom:10px">
             <b style="font-size:17px">{{ statement.label }}</b>
             <div class="row">
+              {% if statement.needs_answer %}
+              <span class="badge badge-gold">{{ t('creative.answer_missing') }}</span>
+              {% for value, name in (('on', t('survival.true')), ('off', t('survival.false'))) %}
+              <div class="checkbox">
+                <input type="radio" id="st__{{ statement.id }}__true_{{ value }}" name="st__{{ statement.id }}__true"
+                       value="{{ value }}" data-truth>
+                <label for="st__{{ statement.id }}__true_{{ value }}">{{ name }}</label>
+              </div>
+              {% endfor %}
+              {% else %}
               <div class="checkbox">
                 <input type="checkbox" id="st__{{ statement.id }}__true" name="st__{{ statement.id }}__true"
                        {{ 'checked' if statement.is_true }} data-truth>
                 <label for="st__{{ statement.id }}__true">{{ t('creative.is_true') }}</label>
               </div>
+              {% endif %}
               <div class="checkbox">
                 <input type="checkbox" id="st__{{ statement.id }}__pin" name="st__{{ statement.id }}__pin"
                        {{ 'checked' if statement.pin_position }}>
@@ -487,8 +498,9 @@
         <div class="st-label">{{ statement.label }}</div>
         {% set own = (statement.translations | selectattr('locale', 'equalto', loc) | first) %}
         <div class="st-text">{{ (own.text if own else '') | md | safe }}</div>
-        <span class="badge {{ 'badge-green' if statement.is_true else 'badge-red' }}">
-          {{ t('survival.true') if statement.is_true else t('survival.false') }}</span>
+        {% if statement.needs_answer %}<span class="badge badge-gold">{{ t('creative.answer_missing') }}</span>
+        {% else %}<span class="badge {{ 'badge-green' if statement.is_true else 'badge-red' }}">
+          {{ t('survival.true') if statement.is_true else t('survival.false') }}</span>{% endif %}
         {% if own and own.explanation %}
           <div class="explanation">{{ own.explanation | md | safe }}</div>
         {% endif %}
@@ -546,8 +558,9 @@
 document.querySelectorAll("[data-truth]").forEach(function (input) {
   input.addEventListener("change", function () {
     var card = input.closest("[data-st-card]");
-    card.classList.toggle("is-true", input.checked);
-    card.classList.toggle("is-false", !input.checked);
+    var truth = input.type === "radio" ? input.value === "on" : input.checked;
+    card.classList.toggle("is-true", truth);
+    card.classList.toggle("is-false", !truth);
   });
 });
 </script>

@@ -25,7 +25,7 @@
     <div>
       <h1 style="margin-bottom:4px">{{ q.title or label }}</h1>
       <div class="row row-wrap" style="gap:6px">
-        <span class="badge badge-purple">{{ label }}</span>
+        <span class="badge badge-purple" title="{{ q.exam.olympiad.name }}">{{ label }}</span>
         {% if q.section_group %}<span class="badge badge-outline">{{ t('archive.group.' ~ q.section_group) }}</span>{% endif %}
         {% if q.section and q.section_group and q.section | lower != t('archive.group.' ~ q.section_group) | lower %}
           <span class="text-small text-muted">{{ t('archive.printed_as') }}: {{ q.section }}</span>
@@ -94,7 +94,7 @@
           <div class="arch-item {{ 'is-true' if val is true else ('is-false' if val is false else '') }}">
             <b>{{ it.label }}.</b> {{ rich(it.text) | safe }}
             {% if it.options %}
-              <ol type="A" style="margin:6px 0 0 18px">{% for o in it.options %}<li>{{ o.text }}</li>{% endfor %}</ol>
+              <ol type="A" style="margin:6px 0 0 18px">{% for o in it.options %}<li>{{ rich(o.text) | safe }}</li>{% endfor %}</ol>
             {% endif %}
             <div class="text-small" style="margin-top:6px">
               {{ t('archive.answer') }}: <b>{{ official.value_text if official else '—' }}</b>

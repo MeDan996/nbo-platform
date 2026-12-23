@@ -21,6 +21,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.archive.olympiads import IBO
 from app.models.archive import IboExam, IboQuestion
 
 # (slug, English name), in the order shown to users. Translations live in the
@@ -90,6 +91,9 @@ def explicit_assignments() -> dict[str, dict[str, str]]:
 
 
 def exam_key(exam: IboExam) -> str:
+    """The paper's key in the data file, which lists IBO papers only."""
+    if exam.olympiad.code != IBO:
+        return ""
     return f"{exam.year}-{canonical_paper(exam.paper_code)}"
 
 

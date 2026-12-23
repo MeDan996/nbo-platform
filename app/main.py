@@ -58,6 +58,15 @@ def _seed_topics() -> None:
         db.commit()
 
 
+def _seed_olympiads() -> None:
+    from app.archive.olympiads import ensure_olympiads
+    from app.db import SessionLocal
+
+    with SessionLocal() as db:
+        ensure_olympiads(db)
+        db.commit()
+
+
 def _assign_section_groups() -> None:
     from app.archive.sections import assign_section_groups
     from app.db import SessionLocal
@@ -110,6 +119,7 @@ async def lifespan(_app: FastAPI):
         _run_migrations()
     _stamp_resolved_issues()
     _seed_topics()
+    _seed_olympiads()
     _assign_section_groups()
     _bootstrap_admin()
     log.info("NBO platform ready (db=%s)", engine.url)

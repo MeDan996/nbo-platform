@@ -25,6 +25,9 @@ section and is what the filter, the badges and a draft's topic use.
    These were assigned by reading each question, so some are judgement calls.
 3. Anything else has no section.
 
+The list in step 2 is for IBO papers only. Other olympiads' questions are filed by their
+printed section name, or have no section.
+
 ## Changing a question's section
 
 Edit its entry in `section_groups.json`, then clear its `section_group` value

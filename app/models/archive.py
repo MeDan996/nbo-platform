@@ -1,10 +1,12 @@
-"""IBO archive: past olympiad theory papers, decomposed into reusable parts.
+"""Question archive: past olympiad theory papers, decomposed into reusable parts.
 
 This is a *source archive*, separate from the live question bank in
 `app.models.content`. Its job is to keep every object of an original question
 individually addressable so a question can be rebuilt piece by piece, or used as
 a template where one figure, legend or statement is swapped out.
 
+    Olympiad            who set the paper (IBO, USABO ...). The other names start
+                        with "Ibo" because the archive began with the IBO only.
     IboSourceDocument   one PDF on disk (questions, answer key, solutions ...)
       IboSourcePage     raw text of each page, kept for search and re-parsing
     IboExam             one paper of one year (2013 Theory 1, 2014 Part A ...)
@@ -76,6 +78,16 @@ ITEM_TYPES = ("true_false", "single_choice", "numeric", "gap", "text")
 EXPLANATION_KINDS = ("explanation", "commentary", "note", "reference")
 
 
+class Olympiad(Base):
+    __tablename__ = "ibo_olympiads"
+    __table_args__ = (UniqueConstraint("code", name="uq_ibo_olympiad_code"),)
+
+    code: Mapped[str] = mapped_column(String(20))  # short name used in labels: "USABO"
+    name: Mapped[str] = mapped_column(String(200))
+    country: Mapped[str | None] = mapped_column(String(80))
+    usage_notes: Mapped[str | None] = mapped_column(Text)  # where the papers come from, terms of use
+
+
 class IboSourceDocument(Base):
     __tablename__ = "ibo_source_documents"
 
@@ -116,10 +128,15 @@ class IboSourcePage(Base):
 
 class IboExam(Base):
     __tablename__ = "ibo_exams"
-    __table_args__ = (UniqueConstraint("year", "paper_code", name="uq_ibo_exam"),)
+    __table_args__ = (UniqueConstraint("olympiad_id", "year", "paper_code", name="uq_ibo_exam"),)
 
+    olympiad_id: Mapped[int] = mapped_column(
+        ForeignKey("ibo_olympiads.id", name="fk_ibo_exams_olympiad_id"), index=True
+    )
+    olympiad: Mapped[Olympiad] = relationship(lazy="joined", innerjoin=True)
     year: Mapped[int] = mapped_column(Integer, index=True)
-    paper_code: Mapped[str] = mapped_column(String(10))  # "A" or "B" (papers numbered 1/2 are stored as A/B)
+    # IBO: "A" or "B" (papers numbered 1/2 are stored as A/B). Others: "Semifinal" ...
+    paper_code: Mapped[str] = mapped_column(String(40))
     title: Mapped[str] = mapped_column(String(200))
     host_country: Mapped[str | None] = mapped_column(String(80))
     language: Mapped[str] = mapped_column(String(5))  # language of the question text

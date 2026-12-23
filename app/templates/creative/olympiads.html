@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ t('olympiads.title') }}{% endblock %}
+{% block content %}
+{% macro fields(o, locked) %}
+  <div class="grid grid-3">
+    <div class="field">
+      <label for="code-{{ o.id or 'new' }}">{{ t('olympiads.code') }}</label>
+      <input id="code-{{ o.id or 'new' }}" name="code" maxlength="20" required value="{{ o.code }}"
+             {{ 'readonly' if locked }} placeholder="USABO">
+    </div>
+    <div class="field">
+      <label for="name-{{ o.id or 'new' }}">{{ t('olympiads.name') }}</label>
+      <input id="name-{{ o.id or 'new' }}" name="name" maxlength="200" required value="{{ o.name }}">
+    </div>
+    <div class="field">
+      <label for="country-{{ o.id or 'new' }}">{{ t('olympiads.country') }}</label>
+      <input id="country-{{ o.id or 'new' }}" name="country" maxlength="80" value="{{ o.country }}">
+    </div>
+  </div>
+  <div class="field">
+    <label for="usage-{{ o.id or 'new' }}">{{ t('olympiads.usage') }}</label>
+    <textarea id="usage-{{ o.id or 'new' }}" name="usage_notes" rows="2" maxlength="2000">{{ o.usage_notes }}</textarea>
+    <div class="field-hint">{{ t('olympiads.usage_hint') }}</div>
+  </div>
+{% endmacro %}
+<div class="wrap page">
+  <a class="text-small" href="/creative/archive">← {{ t('archive.title') }}</a>
+  <h1 style="margin:8px 0 4px">{{ t('olympiads.title') }}</h1>
+  <p class="text-muted">{{ t('olympiads.intro') }}</p>
+  {% if error %}<div class="flash flash-warn" role="alert">{{ t(error) }}</div>{% endif %}
+
+  {% for o in olympiads %}
+  <details class="card" style="margin:12px 0">
+    <summary style="cursor:pointer"><b>{{ o.code }}</b> · {{ o.name }}
+      <span class="text-small text-muted">{{ (o.country ~ ' · ') if o.country }}{{ t('olympiads.papers') }}: {{ papers.get(o.id, 0) }}</span></summary>
+    <form method="post" action="/creative/archive/olympiads/{{ o.id }}" style="margin-top:14px">
+      {{ fields(o, o.code == 'IBO') }}
+      <button class="btn btn-primary" type="submit">{{ t('common.save') }}</button>
+    </form>
+  </details>
+  {% endfor %}
+
+  <div class="card" style="margin:18px 0">
+    <h2 style="font-size:18px">{{ t('olympiads.add') }}</h2>
+    <form method="post" action="/creative/archive/olympiads">
+      {{ fields({'id': none, 'code': '', 'name': '', 'country': '', 'usage_notes': ''}, false) }}
+      <button class="btn btn-primary" type="submit">{{ t('olympiads.add') }}</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

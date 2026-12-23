@@ -18,6 +18,7 @@ from app.models.archive import (
     IboSourceDocument,
     IboSourcePage,
     IboTextVariant,
+    Olympiad,
 )
 from app.models.issue import Issue, IssueAttachment
 from app.models.media import MediaFile
@@ -110,6 +111,7 @@ __all__ = [
     "IboTextVariant",
     "IpRecord",
     "LoginEvent",
+    "Olympiad",
     "PasswordResetToken",
     "Question",
     "QuestionReview",

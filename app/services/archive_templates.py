@@ -1,4 +1,4 @@
-"""Turn an IBO archive question into an editable draft in the question bank.
+"""Turn an archive question into an editable draft in the question bank.
 
 The archive (app.models.archive) keeps a past paper decomposed into ordered
 elements, items, answers and explanations. Authors work in the regular editor
@@ -14,7 +14,11 @@ one onto the other:
     T/F items + official answers              -> statements (is_true)
     per-item explanations                     -> statement explanation
     question-level explanations + references  -> general explanation
-    choice items (2017 numeric)               -> MCQ_SINGLE options
+    choice items                              -> MCQ_SINGLE options
+
+The editor holds one set of options or statements per question. Any other part is
+written into the stem, and its answer into the general explanation, where students
+cannot see it before answering.
 
 The draft records `archive_question_id`, so its provenance is never lost and
 the original archive rows stay untouched: every edit happens on the copy.
@@ -27,6 +31,7 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.archive.olympiads import slug
 from app.archive.sections import GROUP_TOPICS
 from app.config import settings
 from app.models.archive import IboAsset, IboQuestion, IboQuestionElement
@@ -107,7 +112,7 @@ def topic_for_section(db: Session, section: str | None) -> Topic | None:
 
 
 def source_label(q: IboQuestion) -> str:
-    return f"IBO {q.exam.year} {q.exam.paper_code} {q.label}".strip()
+    return f"{q.exam.olympiad.code} {q.exam.year} {q.exam.paper_code} {q.label}".strip()
 
 
 def _locale(lang: str) -> str:
@@ -115,8 +120,12 @@ def _locale(lang: str) -> str:
 
 
 def _official(item):
-    rows = [a for a in item.answers if a.status == "official"] or list(item.answers)
-    return rows[0] if rows else None
+    """The answer to trust, or None. Never one that was withdrawn or only suggested."""
+    for status in ("official", "corrected"):
+        for answer in item.answers:
+            if answer.status == status:
+                return answer
+    return None
 
 
 def _media_path_for(db: Session, asset: IboAsset) -> str:
@@ -140,10 +149,10 @@ def build_draft(db: Session, archive_q: IboQuestion, author_id: int) -> Question
 
     choice_items = [i for i in archive_q.items if i.item_type == "single_choice"]
     tf_items = [i for i in archive_q.items if i.item_type == "true_false"]
-    other_items = [i for i in archive_q.items if i.item_type not in ("single_choice", "true_false")]
     qtype = QuestionType.MCQ_SINGLE if choice_items and not tf_items else QuestionType.TF_BLOCK
 
     topic = topic_for_question(db, archive_q)
+    source = slug(archive_q.exam.olympiad.code)
     question = Question(
         question_type=qtype,
         status=QuestionStatus.DRAFT,
@@ -155,7 +164,7 @@ def build_draft(db: Session, archive_q: IboQuestion, author_id: int) -> Question
         is_official_ibo=False,
         archive_question_id=archive_q.id,
         max_points=1.0,
-        tags=["ibo-archive", f"ibo-{archive_q.exam.year}"],
+        tags=[f"{source}-archive", f"{source}-{archive_q.exam.year}"],
     )
     db.add(question)
     db.flush()
@@ -200,21 +209,21 @@ def build_draft(db: Session, archive_q: IboQuestion, author_id: int) -> Question
         if e.role == "legend" and e.id not in used_as_caption and e.text:
             stem_parts.append(f"*{rich_to_markdown(e.text)}*")
 
-    # Items the editor cannot hold natively are kept, visibly, in the stem.
-    for it in other_items:
+    # Parts the editor cannot hold natively are kept in the text.
+    main_choice = choice_items[0] if qtype is QuestionType.MCQ_SINGLE else None
+    extra_items = [i for i in archive_q.items if i.item_type != "true_false" and i is not main_choice]
+    extra_answers: list[str] = []
+    for it in extra_items:
+        lines = [f"**{it.label}.** {rich_to_markdown(it.text)}".strip()]
+        lines += [f"{o.label}) {rich_to_markdown(o.text)}" for o in it.options]
+        stem_parts.append("\n".join(lines))
         ans = _official(it)
-        stem_parts.append(f"**{it.label}.** {rich_to_markdown(it.text)}"
-                          + (f" — answer: {ans.value_text}" if ans else ""))
-    if choice_items and tf_items:
-        for it in choice_items:
-            ans = _official(it)
-            opts = ", ".join(o.text for o in it.options)
-            stem_parts.append(f"**{it.label}.** {rich_to_markdown(it.text)} (options: {opts})"
-                              + (f" — answer: {ans.value_text}" if ans else ""))
+        extra_answers.append(f"**{it.label}.** {ans.value_text if ans else '?'}")
 
     # ---- explanations ------------------------------------------------------
     per_item: dict[int, list[str]] = {}
-    general: list[str] = []
+    general: list[str] = ["**Answers:** " + " ".join(extra_answers)] if extra_answers else []
+    tf_ids = {i.id for i in tf_items}
     references: list[str] = []
     for x in archive_q.explanations:
         text = rich_to_markdown(x.text)
@@ -222,7 +231,7 @@ def build_draft(db: Session, archive_q: IboQuestion, author_id: int) -> Question
             continue
         if x.kind == "reference":
             references.append(text)
-        elif x.item_id is not None:
+        elif x.item_id in tf_ids:
             per_item.setdefault(x.item_id, []).append(text)
         else:
             general.append(text)
@@ -247,7 +256,8 @@ def build_draft(db: Session, archive_q: IboQuestion, author_id: int) -> Question
         item = choice_items[0]
         ans = _official(item)
         correct = (ans.value or {}).get("option") if ans else None
-        rows = [(o.label, o.text, o.label == correct) for o in item.options]
+        # With no answer nothing is ticked, and the question cannot be submitted.
+        rows = [(rich_to_markdown(o.text), o.label == correct) for o in item.options]
         prompt = rich_to_markdown(item.text)
         if prompt:
             q_trs[loc].stem = (q_trs[loc].stem + "\n\n" + prompt).strip()
@@ -256,11 +266,13 @@ def build_draft(db: Session, archive_q: IboQuestion, author_id: int) -> Question
         rows = []
         for it in tf_items:
             ans = _official(it)
-            rows.append((it.label, rich_to_markdown(it.text), bool(ans and (ans.value or {}).get("bool"))))
+            truth = (ans.value or {}).get("bool") if ans else None
+            rows.append((rich_to_markdown(it.text), truth))
         explanations = {i: "\n".join(per_item.get(it.id, [])) for i, it in enumerate(tf_items)}
 
-    for index, (_label, text, is_true) in enumerate(rows[: len(LABELS)]):
-        st = Statement(question_id=question.id, order=index, label=LABELS[index], is_true=is_true)
+    for index, (text, truth) in enumerate(rows[: len(LABELS)]):
+        st = Statement(question_id=question.id, order=index, label=LABELS[index],
+                       is_true=bool(truth), needs_answer=truth is None)
         db.add(st)
         db.flush()
         for locale in settings.locales:
