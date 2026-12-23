@@ -573,5 +573,17 @@
   "import.warning.in_archive": "Already in the archive",
   "import.warning.picture_missing": "A picture could not be read. Add it, or remove the block",
   "import.warning.picture_labels": "Text drawn over this picture in Word is not in it",
-  "import.error.bad_picture": "That file is not a picture that can be used. Nothing was saved."
+  "import.error.bad_picture": "That file is not a picture that can be used. Nothing was saved.",
+  "import.tick_all": "Tick all",
+  "import.tick": "Tick question",
+  "import.tick_clean": "Tick only those without warnings",
+  "import.cannot_tick": "Open this question and correct it first",
+  "import.approve_ticked": "Approve ticked questions",
+  "import.bulk_count": "Ticked: {count}",
+  "import.bulk_confirm": "Approve {count} questions without opening them?",
+  "import.bulk_suggested": "{count} of them have an answer suggested by AI. It will not become official: open a question to confirm its answer.",
+  "import.bulk_working": "Approving: {done} of {total}. Keep this page open.",
+  "import.bulk_failed": "Something went wrong. The questions approved so far are saved; reload the page and go on.",
+  "import.bulk_done": "Approved: {count}.",
+  "import.bulk_skipped": "Not approved because of a problem: {count}. See the red marks."
 }

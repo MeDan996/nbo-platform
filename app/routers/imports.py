@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from starlette.datastructures import FormData
 
@@ -39,12 +40,15 @@ MAX_FILE_MB = 25
 MAX_PICTURE_MB = 10
 WORKING = (ImportStatus.PLANNING, ImportStatus.EXTRACTING, ImportStatus.SUGGESTING)
 SHOWN_PAGES = 4
+# Warnings with which a question cannot join the archive.
+BLOCKING = frozenset({"no_text", "no_items", "few_options", "same_labels", "bad_answer",
+                      "in_archive", "source_unclear", "picture_missing"})
 
 
 async def _form(request: Request) -> FormData:
     """The posted form, read here so that the handlers can be plain functions:
     they cut out figures, which would hold up every other request."""
-    return await request.form()
+    return await request.form(max_fields=5000)  # a tick for each question of a large job
 
 
 # --------------------------------------------------------------------------- #
@@ -190,8 +194,12 @@ def _job_page(ctx: PageContext, job: ImportJob, status_code: int = 200, **extra)
         missing=assemble.missing_numbers([q.data for q in questions]),
         olympiads=list(db.scalars(select(Olympiad).order_by(Olympiad.code))),
         roles=list(FileRole), manages=_manages(ctx, job), decides=_decides(ctx, job),
-        excerpt=_excerpt, **extra,
+        excerpt=_excerpt, blocked=_blocked, **extra,
     )
+
+
+def _blocked(row: ImportQuestion) -> bool:
+    return any(w["code"] in BLOCKING for w in row.warnings)
 
 
 def _excerpt(question: dict) -> str:
@@ -442,16 +450,12 @@ def save_question(
 
     _require(_decides(ctx, job))
     if action == "approve":
-        if any(w["code"] in ("no_text", "no_items", "few_options", "same_labels", "bad_answer",
-                             "in_archive", "source_unclear", "picture_missing") for w in row.warnings):
+        if not _approve(ctx, job, row):
             return redirect(ctx, here + "?blocked=1")
-        archived = publish(ctx.db, row)
-        row.archive_question_id = archived.id
-        row.status = ImportQuestionStatus.APPROVED
     else:
         row.status = ImportQuestionStatus.REJECTED
-    row.reviewer_id = ctx.user.id
-    _audit(ctx, f"import_question_{row.status.value}", job.id, question=row.id, label=row.data["label"])
+        row.reviewer_id = ctx.user.id
+        _audit(ctx, "import_question_rejected", job.id, question=row.id, label=row.data["label"])
 
     waiting = [q for q in job.questions if q.status is ImportQuestionStatus.WAITING]
     if not waiting:
@@ -459,6 +463,46 @@ def save_question(
         return redirect(ctx, f"/creative/imports/{job.id}")
     following = next((q for q in waiting if q.position > row.position), waiting[0])
     return redirect(ctx, f"/creative/imports/{job.id}/questions/{following.id}")
+
+
+def _approve(ctx: PageContext, job: ImportJob, row: ImportQuestion) -> bool:
+    """Put the question into the archive. False if something stands in the way."""
+    # Asked again now: another question may have brought the same source meanwhile.
+    same = find_in_archive(ctx.db, job, row.data)
+    if same != row.data.get("in_archive"):
+        row.data = {**row.data, "in_archive": same}
+        row.warnings = assemble.check(row.data)
+    if _blocked(row):
+        return False
+    row.archive_question_id = publish(ctx.db, row).id
+    row.status = ImportQuestionStatus.APPROVED
+    row.reviewer_id = ctx.user.id
+    _audit(ctx, "import_question_approved", job.id, question=row.id, label=row.data["label"])
+    return True
+
+
+@router.post("/{job_id}/approve")
+def approve_ticked(
+    job_id: int, request: Request, form: FormData = Depends(_form), ctx: PageContext = Depends(get_context)
+):
+    """Approve the ticked questions as they are.
+
+    An answer suggested by the AI stays a suggestion: confirming one means looking
+    at it. The page sends the ticks a few at a time (import-select.js) and wants
+    JSON; without scripts they come all at once.
+    """
+    job = _job(ctx, job_id, lock=True)
+    _require(_decides(ctx, job))
+    ticked = {int(q) for q in form.getlist("question") if str(q).isdigit()}
+    rows = [q for q in job.questions if q.id in ticked and q.status is ImportQuestionStatus.WAITING]
+    approved = sum(_approve(ctx, job, row) for row in rows)
+    if job.questions and not any(q.status is ImportQuestionStatus.WAITING for q in job.questions):
+        job.status = ImportStatus.DONE
+    skipped = len(rows) - approved
+    if "application/json" in request.headers.get("accept", ""):
+        ctx.db.commit()
+        return JSONResponse({"approved": approved, "skipped": skipped})
+    return redirect(ctx, f"/creative/imports/{job.id}?approved={approved}&skipped={skipped}")
 
 
 def _refresh_checks(job: ImportJob) -> None:

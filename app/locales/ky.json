@@ -573,5 +573,17 @@
   "import.warning.in_archive": "Архивде бар",
   "import.warning.picture_missing": "Сүрөт окулган жок. Аны кошуңуз же блокту алып салыңыз",
   "import.warning.picture_labels": "Word'до сүрөттүн үстүнө жазылган текст сакталган жок",
-  "import.error.bad_picture": "Бул файл сүрөт катары жарабайт. Эч нерсе сакталган жок."
+  "import.error.bad_picture": "Бул файл сүрөт катары жарабайт. Эч нерсе сакталган жок.",
+  "import.tick_all": "Баарын белгилөө",
+  "import.tick": "Тапшырманы белгилөө",
+  "import.tick_clean": "Эскертүүсү жоктарды гана белгилөө",
+  "import.cannot_tick": "Адегенде бул тапшырманы ачып оңдоңуз",
+  "import.approve_ticked": "Белгиленгендерди бекитүү",
+  "import.bulk_count": "Белгиленди: {count}",
+  "import.bulk_confirm": "Тапшырмаларды ({count}) ачпай туруп бекитесизби?",
+  "import.bulk_suggested": "Алардын {count} ЖИ сунуштаган жообу бар. Ал расмий болбойт: жоопту ырастоо үчүн тапшырманы ачыңыз.",
+  "import.bulk_working": "Бекитилүүдө: {total} ичинен {done}. Баракты жаппаңыз.",
+  "import.bulk_failed": "Бир нерсе туура эмес болду. Бекитилгендер сакталды; баракты жаңыртып, улантыңыз.",
+  "import.bulk_done": "Бекитилди: {count}.",
+  "import.bulk_skipped": "Көйгөйдөн улам бекитилген жок: {count}. Кызыл белгилерди караңыз."
 }

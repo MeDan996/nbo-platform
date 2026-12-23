@@ -39,7 +39,7 @@ issue, test and migration figures are out of date.
   on `dev` since 23 Dec and not yet in production. The tables keep their `ibo_` names.
 - Question banks can be imported (stages 2 and 3 of the same plan), on `dev` since 24 Dec.
   Uses the text model (`AZURE_OPENAI_*`), which has to be able to read pictures.
-- 394 tests pass, 2 are skipped. One migration head: `b2d3e4f5a6c7`.
+- 398 tests pass, 2 are skipped. One migration head: `c4e5f6a7b8d9`.
 
 **Working on the next issues**
 

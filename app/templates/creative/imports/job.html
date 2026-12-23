@@ -2,7 +2,12 @@
 {% from "creative/imports/_status.html" import job_badge, warning, decision %}
 {% block title %}{{ job.title }}{% endblock %}
 {% block head %}
-<style>form:has([name=is_collection][value=""]:checked) .only-collection { display:none; }</style>
+<style>
+  .bulk-bar { position:sticky; top:72px; z-index:5; gap:10px; background:#fff; border:1px solid var(--line);
+              border-radius:var(--radius); padding:10px 14px; margin-bottom:10px; }
+  [data-select] input[type=checkbox] { width:18px; height:18px; accent-color:var(--blue); }
+  .imp-list .badge { white-space:normal; text-align:left; }
+  form:has([name=is_collection][value=""]:checked) .only-collection { display:none; }</style>
 {% if working %}<meta http-equiv="refresh" content="8">{% endif %}{% endblock %}
 {% block content %}
 {% set st = job.status.value %}
@@ -13,6 +18,11 @@
     {{ job_badge(job.status, t) }}
   </div>
   {% if error %}<div class="flash flash-error" role="alert">{{ t(error) }}</div>{% endif %}
+
+  {% if request.query_params.get('approved') %}
+    <div class="flash flash-success" role="status">{{ t('import.bulk_done', count=request.query_params.get('approved')) }}
+      {% if request.query_params.get('skipped', '0') != '0' %}{{ t('import.bulk_skipped', count=request.query_params.get('skipped')) }}{% endif %}</div>
+  {% endif %}
 
   {% if working %}
     <div class="card" role="status">
@@ -140,10 +150,30 @@
         {% endif %}
       </div>
     </div>
-    <div class="card card-flush"><div class="table-wrap"><table class="data">
-      <thead><tr><th>#</th><th>{{ t('creative.stem') }}</th><th>{{ t('archive.answer') }}</th><th></th></tr></thead>
+    {% set ticking = decides and waiting %}
+    {% if ticking %}
+    <form method="post" action="/creative/imports/{{ job.id }}/approve" data-select
+          data-confirm="{{ t('import.bulk_confirm', count='{count}') }}"
+          data-suggested="{{ t('import.bulk_suggested', count='{count}') }}"
+          data-working="{{ t('import.bulk_working', done='{done}', total='{total}') }}"
+          data-failed="{{ t('import.bulk_failed') }}">
+      <div class="bulk-bar row row-wrap">
+        <label class="checkbox" data-tick-all-label hidden><input type="checkbox" data-tick-all> <b>{{ t('import.tick_all') }}</b></label>
+        <span data-count aria-live="polite" data-text="{{ t('import.bulk_count', count='{count}') }}"></span>
+        <button class="btn btn-sm btn-outline" type="button" data-tick-clean hidden>{{ t('import.tick_clean') }}</button>
+        <span class="spacer"></span>
+        <button class="btn btn-success" type="submit">{{ t('import.approve_ticked') }}</button>
+      </div>
+    {% endif %}
+    <div class="card card-flush imp-list"><div class="table-wrap"><table class="data">
+      <thead><tr>{% if ticking %}<th style="width:44px"></th>{% endif %}<th>#</th><th>{{ t('creative.stem') }}</th><th>{{ t('archive.answer') }}</th><th></th></tr></thead>
       <tbody>{% for row in questions %}
         <tr>
+          {% if ticking %}<td>{% if row.status.value == 'waiting' %}
+            {% set stop = blocked(row) %}
+            <input type="checkbox" name="question" value="{{ row.id }}" {{ 'disabled' if stop }}
+                   {{ 'data-clean' if not row.warnings }} {{ 'data-suggested' if row.warnings | selectattr('code', 'equalto', 'suggested') | list }}
+                   {% if stop %}title="{{ t('import.cannot_tick') }}"{% endif %} aria-label="{{ t('import.tick') }} {{ row.data.label }}">{% endif %}</td>{% endif %}
           <td class="nowrap"><a href="/creative/imports/{{ job.id }}/questions/{{ row.id }}" style="font-weight:600">{{ row.data.label or '?' }}</a></td>
           <td><a href="/creative/imports/{{ job.id }}/questions/{{ row.id }}" style="color:inherit">{{ excerpt(row.data) }}</a>
             {% if row.warnings and row.status.value == 'waiting' %}<div class="row row-wrap" style="gap:4px;margin-top:4px">{% for w in row.warnings %}{{ warning(w, t) }}{% endfor %}</div>{% endif %}</td>
@@ -152,6 +182,7 @@
         </tr>
       {% endfor %}</tbody>
     </table></div></div>
+    {% if ticking %}</form>{% endif %}
   {% elif st in ('ready', 'in_review', 'done') %}
     <div class="flash flash-warn">{{ t('import.error.nothing_found') }}</div>
   {% endif %}
@@ -163,4 +194,8 @@
   </form>
   {% endif %}
 </div>
+{% endblock %}
+
+{% block scripts %}
+{% if decides and waiting %}<script src="{{ asset('static/js/import-select.js') }}"></script>{% endif %}
 {% endblock %}

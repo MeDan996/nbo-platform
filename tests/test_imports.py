@@ -638,3 +638,69 @@ def test_a_stage_does_not_end_while_its_tasks_wait(db, people):
     db.commit()
     worker.advance(db, job.id)
     assert job.status is ImportStatus.SUGGESTING
+
+
+# --------------------------------------------------------------------------- #
+# Approving many at once
+# --------------------------------------------------------------------------- #
+def tick(client, job, rows, **headers):
+    return client.post(f"/creative/imports/{job.id}/approve", data={"question": [r.id for r in rows]},
+                       headers=headers, follow_redirects=False)
+
+
+def test_ticked_questions_are_approved_together(client, db, people, ready):
+    client.post(f"/creative/imports/{ready.id}/send")
+    sign_in(client, people["rev"])
+    page = client.get(f"/creative/imports/{ready.id}?lang=en").text
+    assert page.count('name="question"') == 3 and "data-tick-all" in page and "import-select.js" in page
+
+    one, two, three = ready.questions
+    response = tick(client, ready, [one, two])
+    assert response.headers["location"].endswith("?approved=2&skipped=0")
+    db.expire_all()
+    assert [q.status.value for q in ready.questions] == ["approved", "approved", "waiting"]
+    assert ready.status is ImportStatus.IN_REVIEW and one.reviewer_id == people["rev"].id
+    assert "Approved: 2." in client.get(response.headers["location"] + "&lang=en").text
+
+    # The last one: its suggested answer stays a suggestion, and the job is done.
+    result = tick(client, ready, [one, three], Accept="application/json").json()
+    assert result == {"approved": 1, "skipped": 0}  # the first is not approved twice
+    db.expire_all()
+    assert ready.status is ImportStatus.DONE and db.query(IboQuestion).count() == 3
+    assert [a.status for a in db.scalars(select(IboAnswer).order_by(IboAnswer.id))] == ["official", "official", "suggested"]
+
+
+def test_questions_with_a_problem_are_left_out(client, db, people, ready):
+    client.post(f"/creative/imports/{ready.id}/send")
+    row = ready.questions[0]
+    row.data = {**row.data, "stem": []}
+    row.warnings = assemble.check(row.data)
+    db.commit()
+    sign_in(client, people["rev"])
+    page = client.get(f"/creative/imports/{ready.id}").text
+    box = re.search(rf'<input type="checkbox" name="question" value="{row.id}"[^>]*>', page, re.S).group(0)
+    assert "disabled" in box and page.count("disabled") == 1
+    assert tick(client, ready, ready.questions, Accept="application/json").json() == {"approved": 2, "skipped": 1}
+    db.expire_all()
+    assert row.status is ImportQuestionStatus.WAITING and ready.status is ImportStatus.IN_REVIEW
+
+
+def test_the_same_source_twice_is_approved_once(client, db, people, ready):
+    usabo = db.scalars(select(Olympiad).where(Olympiad.code == "USABO")).one()
+    source = {"printed": "x", "olympiad_id": usabo.id, "year": 2012, "paper": "Open", "number": "8"}
+    for row in ready.questions[:2]:
+        row.data = {**row.data, "source": source}
+    ready.is_collection, ready.status = True, ImportStatus.IN_REVIEW
+    db.commit()
+    sign_in(client, people["rev"])
+    assert tick(client, ready, ready.questions[:2], Accept="application/json").json() == {"approved": 1, "skipped": 1}
+    db.expire_all()
+    assert "in_archive" in [w["code"] for w in ready.questions[1].warnings]
+
+
+def test_only_those_who_decide_can_approve_many(client, db, people, ready):
+    assert tick(client, ready, ready.questions).status_code == 403  # not sent for review yet
+    client.post(f"/creative/imports/{ready.id}/send")
+    assert tick(client, ready, ready.questions).status_code == 403  # the uploader
+    assert 'name="question"' not in client.get(f"/creative/imports/{ready.id}").text
+    assert db.query(IboQuestion).count() == 0

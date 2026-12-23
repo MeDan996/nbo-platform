@@ -5,10 +5,11 @@ Agreed with the owner on 23 Dec 2026. Each stage ships on its own.
 1. **Archive for any olympiad.** Built 23 Dec: `ibo_olympiads`, the Olympiad filter,
    labels with the real source, `statements.needs_answer`.
 2. **First imports:** PDF, CSV, Excel and JSON, with the whole flow below. Built 23 Dec
-   at `/creative/imports`. Not yet tried with the real model: see "Still to check".
+   at `/creative/imports`. See "Still to check" for what the real model has been tried on.
 3. **Remaining formats:** Word, photos and scans, Canvas exports, and collections, where each
-   question has a source of its own. Built 24 Dec. Also not yet tried with the real model.
-4. **Finishing:** duplicates across banks, bulk approval. (Redrawing a figure's frame by
+   question has a source of its own. Built 24 Dec. Not yet tried with the real model.
+4. **Finishing:** duplicates across banks. Bulk approval was built 24 Dec: ticks in the
+   question list; an AI-suggested answer stays unofficial. (Redrawing a figure's frame by
    hand is already in stage 2.)
 
 ## The flow
@@ -75,6 +76,6 @@ Progress is kept in the database, so a job continues after a deployment.
 
 ## Still to check
 
-Import the two PDFs on dev with the real model. Expect 50 and 123 questions, Toronto's
-answers equal to its key, and USABO's equal to the highlighted options. Then the Word
+The owner imported Toronto on dev with the real model on 24 Dec and said it works well.
+Next: USABO 2018. Expect 123 questions, with answers equal to the highlighted options. Then the Word
 file: about 220 requests to the model, so try it last.

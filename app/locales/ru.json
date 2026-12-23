@@ -573,5 +573,17 @@
   "import.warning.in_archive": "Уже есть в архиве",
   "import.warning.picture_missing": "Не удалось прочитать картинку. Добавьте её или уберите блок",
   "import.warning.picture_labels": "Надписи, сделанные в Word поверх картинки, не сохранились",
-  "import.error.bad_picture": "Этот файл не подходит как картинка. Ничего не сохранено."
+  "import.error.bad_picture": "Этот файл не подходит как картинка. Ничего не сохранено.",
+  "import.tick_all": "Отметить все",
+  "import.tick": "Отметить задание",
+  "import.tick_clean": "Отметить только без предупреждений",
+  "import.cannot_tick": "Сначала откройте и исправьте это задание",
+  "import.approve_ticked": "Одобрить отмеченные",
+  "import.bulk_count": "Отмечено: {count}",
+  "import.bulk_confirm": "Одобрить задания ({count}), не открывая их?",
+  "import.bulk_suggested": "Из них с ответом, предложенным ИИ: {count}. Он не станет официальным: чтобы подтвердить ответ, откройте задание.",
+  "import.bulk_working": "Одобрение: {done} из {total}. Не закрывайте страницу.",
+  "import.bulk_failed": "Что-то пошло не так. Уже одобренные задания сохранены; обновите страницу и продолжите.",
+  "import.bulk_done": "Одобрено: {count}.",
+  "import.bulk_skipped": "Не одобрено из-за проблем: {count}. См. красные отметки."
 }
