@@ -210,5 +210,5 @@ def test_migration_marks_issues_36_to_39_done(tmp_path):
                 {"i": number, "d": description, "n": "2026-11-29 00:00:00"})
     _alembic(url, "head")
     with engine.connect() as c:
-        status = dict(c.execute(text("SELECT id, status FROM issues")).all())
+        status = dict(c.execute(text("SELECT id, status FROM issues WHERE id <= 40")).all())
     assert status == {36: "done", 37: "done", 38: "done", 39: "done", 40: "submitted"}

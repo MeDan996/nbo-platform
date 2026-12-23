@@ -7,10 +7,10 @@ from pathlib import PurePath
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from sqlalchemy import select
 
-from app.db import utcnow
 from app.models.enums import IssueStatus, IssueType
 from app.models.issue import Issue, IssueAttachment
 from app.responses import redirect
+from app.services.issues import change_status
 from app.templating import PageContext, get_context, templates
 
 router = APIRouter(prefix="/issues", tags=["issues"])
@@ -213,6 +213,10 @@ def get_attachment(attachment_id: int, ctx: PageContext = Depends(get_context)):
     attachment = ctx.db.get(IssueAttachment, attachment_id)
     if attachment is None:
         raise HTTPException(status_code=404, detail="common.not_found")
+    return attachment_response(attachment)
+
+
+def attachment_response(attachment: IssueAttachment) -> Response:
     inline = attachment.is_image
     disposition = "inline" if inline else "attachment"
     safe_name = attachment.filename.encode("ascii", "replace").decode()
@@ -241,10 +245,6 @@ def set_status(
         new = IssueStatus(status)
     except ValueError:
         raise HTTPException(status_code=400, detail="issues.status")
-    if new is not IssueStatus.DONE:
-        issue.resolved_at = None
-    elif issue.status != IssueStatus.DONE:
-        issue.resolved_at = utcnow()
-    issue.status = new
+    change_status(issue, new)
     ctx.db.flush()
     return redirect(ctx, "/issues")

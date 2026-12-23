@@ -31,13 +31,17 @@ issue, test and migration figures are out of date.
   details (it lost a panel number once): authors should compare before keeping.
 - Fixes marked Done by a migration get their date when the site next starts, so new
   migrations only need to set the status.
-- 273 tests pass. One migration head: `d8e9f0a1b2c3`.
+- API tokens (Administration, API tokens) let a script or assistant read the issues
+  list and, if allowed, report issues and change their status. See [API.md](API.md).
+  Built 23 Dec, not yet in production.
+- 303 tests pass, 2 are skipped. One migration head: `e9f0a1b2c3d4`.
 
 **Working on the next issues**
 
 1. `git switch dev` and `git pull`.
-2. Read the open issues in the production Issues panel. Reading the production
-   database needs the owner's approval each time.
+2. Read the open issues in the production Issues panel, through the API once production
+   has it and the owner has saved a token for the session. Reading the production
+   database itself needs the owner's approval each time.
 3. Fix on `dev`, with tests (`uv run pytest`).
 4. Add a migration that marks the fixed issues Done, matched by number and the start
    of the wording (see `d2e3f4a5b6c7_review_locales_school_name.py`). A request made

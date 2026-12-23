@@ -5,6 +5,7 @@ from app.models.analytics import (
     RatingChange,
     TopicMastery,
 )
+from app.models.api_token import ApiToken
 from app.models.archive import (
     IboAnswer,
     IboAsset,
@@ -67,6 +68,7 @@ from app.models.security import (
 from app.models.user import PasswordResetToken, School, User
 
 __all__ = [
+    "ApiToken",
     "Issue",
     "IssueAttachment",
     "MediaFile",
