@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import UPLOAD_DIR, settings
 from app.db import Base, engine, get_db
-from app.routers import admin, archive, archive_transfer, auth, creative, issues, media, practice, public, survival, userstats
+from app.routers import admin, api, api_tokens, archive, archive_transfer, auth, creative, issues, media, practice, public, survival, userstats
 from app.templating import templates
 
 log = logging.getLogger("nbo")
@@ -140,6 +140,8 @@ def create_app() -> FastAPI:
     app.include_router(userstats.router)
     app.include_router(issues.router)
     app.include_router(admin.router)
+    app.include_router(api_tokens.router)
+    app.include_router(api.router)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException):

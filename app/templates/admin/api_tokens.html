@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}{{ t('tokens.title') }}{% endblock %}
+{% block content %}
+{% set state_badge = {'active': 'badge-green', 'expired': 'badge-gold', 'revoked': 'badge-outline', 'blocked': 'badge-red'} %}
+<div class="wrap page">
+  <h1>{{ t('tokens.title') }}</h1>
+  <p class="text-muted">{{ t('tokens.intro') }}</p>
+
+  {% if new_token %}
+  <div class="card" style="margin:16px 0;border-color:var(--green)" role="status">
+    <h2 style="font-size:18px">{{ t('tokens.created', name=new_name) }}</h2>
+    <p>{{ t('tokens.copy_now') }}</p>
+    <div class="row row-wrap">
+      <input id="new-token" class="mono grow" value="{{ new_token }}" readonly autocomplete="off"
+             aria-label="{{ t('tokens.token') }}" onfocus="this.select()" style="min-width:0">
+      <button id="copy-token" class="btn btn-primary" type="button"
+              data-done="{{ t('tokens.copied') }}">{{ t('tokens.copy') }}</button>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="card" style="margin:16px 0">
+    <h2 style="font-size:18px">{{ t('tokens.issue') }}</h2>
+    {% if error %}<p class="field-error" role="alert">{{ t(error) }}</p>{% endif %}
+    <form method="post" action="/admin/api-tokens">
+      <div class="grid grid-3">
+        <div class="field">
+          <label for="name">{{ t('tokens.name') }}</label>
+          <input id="name" name="name" maxlength="80" required placeholder="Claude">
+        </div>
+        <div class="field">
+          <label for="owner_id">{{ t('tokens.owner') }}</label>
+          <select id="owner_id" name="owner_id">
+            {% for u in owners %}
+              <option value="{{ u.id }}" {{ 'selected' if u.id == me.id }}>{{ u.full_name }} ({{ u.email }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="days">{{ t('tokens.days') }}</label>
+          <input id="days" name="days" type="number" min="1" max="{{ max_days }}" value="{{ default_days }}" required>
+        </div>
+      </div>
+      <fieldset style="border:0;padding:0;margin:0 0 18px;min-width:0">
+        <legend style="font-weight:700;margin-bottom:6px;padding:0">{{ t('tokens.scopes') }}</legend>
+        {% for s in scopes %}
+          <label class="checkbox" style="margin-bottom:8px">
+            <input type="checkbox" name="scopes" value="{{ s }}" {{ 'checked' if s == 'issues:read' }}>
+            <span><span class="mono">{{ s }}</span>
+              <span class="field-hint" style="display:block;margin-top:0">{{ t('tokens.scope.' ~ s) }}</span></span>
+          </label>
+        {% endfor %}
+      </fieldset>
+      <button class="btn btn-primary" type="submit">{{ t('tokens.create') }}</button>
+    </form>
+  </div>
+
+  <div class="card card-flush">
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr>
+          <th>{{ t('tokens.name') }}</th><th>{{ t('tokens.owner') }}</th><th>{{ t('tokens.token') }}</th>
+          <th>{{ t('tokens.scopes') }}</th><th>{{ t('tokens.last_used') }}</th><th>{{ t('tokens.expires') }}</th>
+          <th>{{ t('tokens.state') }}</th><th></th>
+        </tr></thead>
+        <tbody>
+        {% for token in tokens %}
+          <tr>
+            <td>{{ token.name }}</td>
+            <td>{{ token.owner.full_name }}<div class="text-small text-muted">{{ token.owner.email }}</div></td>
+            <td class="mono text-small nowrap">{{ token.prefix }}…</td>
+            <td class="mono text-small">{{ token.scopes | join(', ') }}</td>
+            <td class="nowrap text-small">{{ (token.last_used_at | localtime) if token.last_used_at else t('tokens.never') }}</td>
+            <td class="nowrap text-small">{{ token.expires_at | localtime('%d.%m.%Y') }}</td>
+            <td><span class="badge {{ state_badge[token.state] }}">{{ t('tokens.state.' ~ token.state) }}</span></td>
+            <td class="text-right">
+              {% if token.state != 'revoked' %}
+              <form method="post" action="/admin/api-tokens/{{ token.id }}/revoke" class="inline-form"
+                    data-confirm="{{ t('tokens.revoke_confirm') }}" onsubmit="return confirm(this.dataset.confirm)">
+                <button class="btn btn-sm btn-outline" type="submit">{{ t('tokens.revoke') }}</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="8" class="text-muted" style="padding:20px">{{ t('tokens.empty') }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if new_token %}
+<script>
+  (function () {
+    var button = document.getElementById("copy-token");
+    var input = document.getElementById("new-token");
+    button.addEventListener("click", function () {
+      input.select();
+      navigator.clipboard.writeText(input.value).then(function () {
+        button.textContent = button.dataset.done;
+      }, function () { /* the text stays selected, ready for Ctrl+C */ });
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}
