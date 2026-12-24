@@ -70,17 +70,17 @@ Ratings are applied when an organiser **finalises** an exam, not when a particip
 
 Two principles shape `app/services/anticheat.py`:
 
-**Blocks are narrow, flags are wide.** Participants sit exams from a mix of school labs and home connections. A school lab shares one NAT'd public address, so a naive "one account per IP" rule would lock out thirty innocent classmates. Hard blocks therefore apply only to signals that survive that:
+**Nobody is refused for looking like somebody else.** A school or a mobile operator puts many people behind one public address, and phones of one model have the same fingerprint. These signals are recorded for a reviewer:
 
 | Rule | Behaviour |
 | --- | --- |
 | Same account, attempts exhausted | blocked |
-| Same **device** already sat this exam as another account | blocked (the main retake defence) |
-| Many accounts from an **unvouched** address | blocked above a configurable threshold |
-| Many accounts from an **allowlisted school** address | allowed, up to that school's own ceiling |
+| Same **browser** already sat this exam as another account | allowed after the student confirms who they are; flagged for review |
+| Same device model, or many accounts on one address | allowed; shown to the reviewer as context |
+| An address an admin **blocked by hand** | blocked |
 | Practice mode | device/network rules skipped entirely |
 
-Register a school's public CIDR ranges under **Admin → Schools** and that lab stops tripping the shared-address rule.
+Register a school's public CIDR ranges under **Admin → Schools** so that a computer shared by several classes there counts as a note only.
 
 **Nothing is voided automatically.** Rules fire, evidence accumulates into a risk score, and an admin decides. Every refusal is recorded in `exam_access_denials`, so a participant blocked in error can be found and granted an override rather than silently losing their sitting.
 
@@ -172,7 +172,7 @@ Copy `.env.example` to `.env`. Everything has a working development default.
 | `NBO_DATABASE_URL` | `sqlite:///./data/nbo.db`, or `postgresql+psycopg://…` |
 | `NBO_TRUSTED_PROXY_HOPS` | how far into `X-Forwarded-For` to read the client IP; `0` ignores the header entirely |
 | `NBO_DEFAULT_LOCALE` | `ru`, `ky` or `en` |
-| `NBO_IP_SHARED_ACCOUNT_THRESHOLD` | accounts per unvouched address before blocking |
+| `NBO_IP_SHARED_ACCOUNT_THRESHOLD` | new accounts per address and day before a note is made |
 | `NBO_COOKIE_SECURE` | set `true` behind HTTPS |
 
 `X-Forwarded-For` is attacker-controlled except for the hops your own proxies append, which is why the header is ignored unless you say how many proxies are in front of the app.

@@ -134,8 +134,7 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = 0
 
     # Anti-cheat thresholds (all overridable per exam)
-    ip_shared_account_threshold: int = 3  # distinct accounts per IP before flagging
-    ip_hard_block_unallowlisted: bool = True
+    ip_shared_account_threshold: int = 3  # new accounts per IP and day before a note is made
     min_seconds_per_question: float = 4.0  # faster than this looks automated
     collusion_similarity_threshold: float = 0.93
 

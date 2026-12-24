@@ -116,9 +116,7 @@
 
       <div class="card">
         <h3 style="font-size:16px">{{ t('admin.integrity') }}</h3>
-        {% for key, label in [('block_duplicate_ip', t('rule.duplicate_ip')),
-                              ('block_duplicate_device', t('rule.duplicate_device')),
-                              ('detect_collusion', t('rule.answer_similarity')),
+        {% for key, label in [('detect_collusion', t('rule.answer_similarity')),
                               ('track_focus_loss', t('rule.excessive_focus_loss')),
                               ('block_copy_paste', t('rule.paste_detected')),
                               ('require_fullscreen', t('rule.fullscreen_exit'))] %}
@@ -129,10 +127,6 @@
         </div>
         {% endfor %}
         <div class="grid grid-2" style="gap:10px;margin-top:10px">
-          <div class="field" style="margin:0">
-            <label for="policy__ip_account_threshold">accounts/IP</label>
-            <input id="policy__ip_account_threshold" name="policy__ip_account_threshold"
-                   type="number" min="1" value="{{ exam.policy('ip_account_threshold') }}"></div>
           <div class="field" style="margin:0">
             <label for="policy__max_focus_losses">focus losses</label>
             <input id="policy__max_focus_losses" name="policy__max_focus_losses"

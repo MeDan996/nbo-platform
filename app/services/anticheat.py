@@ -2,12 +2,11 @@
 
 Two ideas shape this module.
 
-**Blocks are narrow, flags are wide.** Participants sit exams from a mix of
-school computer labs and home connections. A school lab shares one NAT'd public
-address, so "one account per IP" would lock out thirty innocent classmates. Hard
-blocks therefore apply only to signals that survive that: a repeat *account* on a
-repeat *device*, or many accounts on an address nobody has vouched for. Everything
-else records a flag, raises a risk score, and goes to a human review queue.
+**Nobody is refused for looking like somebody else.** A school or a mobile operator
+puts thousands of people behind one public address, and two phones of one model have
+the same fingerprint. An account is refused for its own reasons only (attempts used up,
+not enrolled, banned) or because an admin blocked an address by hand. Everything else is
+recorded and goes to a human review queue.
 
 **Nothing is voided automatically.** Rules fire, evidence accumulates, an admin
 decides. `ExamAccessDenial` records every refusal so a participant wrongly blocked
@@ -167,10 +166,43 @@ def _waived(db: Session, exam: Exam, user: User, rule: str) -> bool:
     return not waived or rule in waived
 
 
+def _others_in_browser(
+    db: Session, exam_id: int, user_id: int, browser: str, limit: int
+) -> list[Attempt]:
+    """Sittings of an exam by other people in this very browser."""
+    return list(
+        db.scalars(
+            select(Attempt)
+            .where(
+                Attempt.exam_id == exam_id,
+                Attempt.browser_mark == browser,
+                Attempt.user_id != user_id,
+                Attempt.status != AttemptStatus.VOIDED,
+            )
+            .order_by(Attempt.id)
+            .limit(limit)
+        )
+    )
+
+
+def _on_school_network(db: Session, ip: str | None) -> bool:
+    if not ip:
+        return False
+    record = db.scalars(select(IpRecord).where(IpRecord.ip_address == ip)).first()
+    return bool(record and record.is_allowlisted) or _school_owning_ip(db, ip) is not None
+
+
 def check_exam_access(
-    db: Session, user: User, exam: Exam, ip: str, fingerprint: str | None
+    db: Session,
+    user: User,
+    exam: Exam,
+    ip: str,
+    fingerprint: str | None,
+    browser: str | None = None,
 ) -> AccessDecision:
-    """Decide whether `user` may start (or resume) `exam` from this IP/device."""
+    """Decide whether `user` may start (or resume) `exam` from this IP/device.
+
+    `browser` is the random mark of the browser, see `auth.browser_mark`."""
     context = {"ip": ip, "fingerprint": fingerprint}
 
     if user.is_banned:
@@ -219,85 +251,26 @@ def check_exam_access(
     if exam.mode is ExamMode.PRACTICE:
         return AccessDecision(True, "", "", context)
 
-    # --- Device reuse ------------------------------------------------------- #
-    # The strongest signal: this exact browser already sat this exam as somebody
-    # else. Unlike an IP, a fingerprint is not shared by a whole computer lab
-    # unless the lab machines are cloned - which is why a lab's addresses get
-    # allowlisted and its devices still get checked.
-    if fingerprint and exam.policy("block_duplicate_device", True):
+    # --- Addresses and devices ---------------------------------------------- #
+    # Neither refuses anyone by itself. A mobile operator or a school puts thousands of
+    # people behind one address, and two phones of one model have the same fingerprint.
+    # Only an address or device that an admin has blocked by hand is turned away.
+    if fingerprint:
         device = db.scalars(
             select(DeviceRecord).where(DeviceRecord.fingerprint == fingerprint)
         ).first()
         if device is not None and device.is_blocked:
             return AccessDecision(False, "device_blocked", "device_blocked", context)
-
-        other = db.scalars(
-            select(Attempt)
-            .where(
-                Attempt.exam_id == exam.id,
-                Attempt.device_fingerprint == fingerprint,
-                Attempt.user_id != user.id,
-                Attempt.status != AttemptStatus.VOIDED,
-            )
-            .limit(1)
-        ).first()
-        if other is not None and not _waived(db, exam, user, "duplicate_device"):
-            return AccessDecision(
-                False,
-                "duplicate_device",
-                "device_already_used",
-                {**context, "other_attempt_id": other.id, "other_user_id": other.user_id},
-            )
-
-    # --- Address reuse ------------------------------------------------------ #
-    if exam.policy("block_duplicate_ip", True) and not is_private_ip(ip):
+    if not is_private_ip(ip):
         record = db.scalars(select(IpRecord).where(IpRecord.ip_address == ip)).first()
         if record is not None and record.is_blocked:
             return AccessDecision(False, "ip_blocked", "ip_blocked", context)
 
-        allowlisted = bool(record and record.is_allowlisted) or (
-            _school_owning_ip(db, ip) is not None
-        )
-        distinct_accounts = int(
-            db.scalar(
-                select(func.count(func.distinct(Attempt.user_id))).where(
-                    Attempt.exam_id == exam.id,
-                    Attempt.ip_address == ip,
-                    Attempt.user_id != user.id,
-                    Attempt.status != AttemptStatus.VOIDED,
-                )
-            )
-            or 0
-        )
-        context["ip_accounts"] = distinct_accounts
-        context["ip_allowlisted"] = allowlisted
-
-        threshold = int(
-            exam.policy("ip_account_threshold", settings.ip_shared_account_threshold)
-        )
-        if allowlisted:
-            # A verified lab: no block, but the school's own ceiling still flags.
-            school = record.school if record and record.school else _school_owning_ip(db, ip)
-            ceiling = school.max_concurrent_from_ip if school else 40
-            if distinct_accounts >= ceiling:
-                return AccessDecision(
-                    False,
-                    "school_ip_ceiling",
-                    "too_many_from_school_ip",
-                    {**context, "ceiling": ceiling},
-                )
-        elif (
-            distinct_accounts >= threshold
-            and settings.ip_hard_block_unallowlisted
-            and not _waived(db, exam, user, "duplicate_ip")
-        ):
-            return AccessDecision(
-                False,
-                "duplicate_ip",
-                "too_many_from_ip",
-                {**context, "threshold": threshold},
-            )
-
+    # The same browser already sat this exam as somebody else: siblings, a school
+    # computer, or one person twice. The student is asked who they are, and may go on.
+    context["browser_used_by_other"] = bool(
+        browser and _others_in_browser(db, exam.id, user.id, browser, limit=1)
+    )
     return AccessDecision(True, "", "", context)
 
 
@@ -573,18 +546,16 @@ def analyse_attempt(db: Session, attempt: Attempt) -> list[CheatFlag]:
                 )
             )
 
-    # 3. Shared device or address with another sitting of the same exam.
-    if attempt.device_fingerprint:
-        siblings = list(
-            db.scalars(
-                select(Attempt).where(
-                    Attempt.exam_id == attempt.exam_id,
-                    Attempt.device_fingerprint == attempt.device_fingerprint,
-                    Attempt.user_id != attempt.user_id,
-                    Attempt.status != AttemptStatus.VOIDED,
-                )
-            )
+    # 3. The same browser as another sitting of this exam. A school computer serves one
+    # class after another, so there it is only a note. A matching fingerprint or address
+    # raises nothing: phones of one model and people on one mobile network share them.
+    if attempt.browser_mark:
+        siblings = _others_in_browser(
+            db, attempt.exam_id, attempt.user_id, attempt.browser_mark, limit=20
         )
+        severity = FlagSeverity.HIGH
+        if siblings and _on_school_network(db, attempt.ip_address):
+            severity = FlagSeverity.LOW
         for sibling in siblings:
             flags.append(
                 raise_flag(
@@ -593,8 +564,8 @@ def analyse_attempt(db: Session, attempt: Attempt) -> list[CheatFlag]:
                     user_id=attempt.user_id,
                     exam_id=attempt.exam_id,
                     related_user_id=sibling.user_id,
-                    rule="shared_device",
-                    severity=FlagSeverity.CRITICAL,
+                    rule="shared_browser",
+                    severity=severity,
                     message="same_browser_as_another_participant",
                     details={"other_attempt_id": sibling.id},
                 )
@@ -683,11 +654,9 @@ def detect_collusion(db: Session, attempt: Attempt, min_errors: int = 6) -> list
             continue
 
         severity = FlagSeverity.HIGH if stats["index"] >= 2.0 else FlagSeverity.MEDIUM
-        shared_context = (
-            attempt.ip_address
-            and attempt.ip_address == other.ip_address
-            or attempt.device_fingerprint
-            and attempt.device_fingerprint == other.device_fingerprint
+        # Neighbours on one mobile network share an address, so only the browser counts.
+        shared_context = bool(
+            attempt.browser_mark and attempt.browser_mark == other.browser_mark
         )
         if shared_context:
             severity = FlagSeverity.CRITICAL
@@ -724,13 +693,13 @@ def registration_signals(db: Session, ip: str, fingerprint: str | None) -> list[
         )
         if recent >= settings.ip_shared_account_threshold:
             signals.append(
-                {"rule": "ip_registration_burst", "count": recent, "ip": ip, "severity": "medium"}
+                {"rule": "ip_registration_burst", "count": recent, "ip": ip, "severity": "low"}
             )
 
     if fingerprint:
         count = _count_users_for_device(db, fingerprint)
         if count >= 2:
             signals.append(
-                {"rule": "device_multi_account", "count": count, "severity": "high"}
+                {"rule": "device_multi_account", "count": count, "severity": "low"}
             )
     return signals

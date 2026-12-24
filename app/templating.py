@@ -15,7 +15,13 @@ from app.config import settings
 from app.db import get_db, utcnow
 from app.models.user import User
 from app.services import markup
-from app.services.auth import client_ip, device_fingerprint, get_current_user
+from app.services.auth import (
+    browser_mark,
+    client_ip,
+    device_fingerprint,
+    get_current_user,
+    give_browser_mark,
+)
 from app.services.i18n import available_locales, pick_locale, translator
 from app.services.rating import tier_for
 
@@ -32,6 +38,7 @@ class PageContext:
     locale: str
     ip: str
     fingerprint: str | None
+    browser: str | None = None
 
     @property
     def t(self):
@@ -70,6 +77,7 @@ def get_context(
         locale=locale,
         ip=client_ip(request),
         fingerprint=device_fingerprint(request),
+        browser=browser_mark(request),
     )
 
 
@@ -214,9 +222,12 @@ class Templating:
         env.lstrip_blocks = True
 
     def page(self, ctx: PageContext, name: str, status_code: int = 200, **extra) -> HTMLResponse:
-        return self.engine.TemplateResponse(
+        response = self.engine.TemplateResponse(
             ctx.request, name, ctx.as_dict(**extra), status_code=status_code
         )
+        if ctx.user is not None and ctx.browser is None:
+            ctx.browser = give_browser_mark(response)
+        return response
 
     def partial(self, ctx: PageContext, name: str, **extra) -> HTMLResponse:
         """Render without the page shell, for HTMX swaps."""

@@ -37,7 +37,8 @@
         <tr><td>submitted</td><td class="mono">{{ attempt.submitted_at | localtime('%Y-%m-%d %H:%M:%S') }}</td></tr>
         <tr><td>ip</td><td class="mono">{{ attempt.ip_address }}</td></tr>
         <tr><td>seen ips</td><td class="mono text-small">{{ (attempt.seen_ips or []) | join(', ') }}</td></tr>
-        <tr><td>device</td><td class="mono text-small">{{ attempt.device_fingerprint or '—' }}</td></tr>
+        <tr><td>browser mark</td><td class="mono text-small">{{ attempt.browser_mark or '—' }}</td></tr>
+        <tr><td>device model</td><td class="mono text-small">{{ attempt.device_fingerprint or '—' }}</td></tr>
         <tr><td>left the page</td><td>{{ attempt.focus_losses }} ({{ away_seconds }} s away)</td></tr>
         <tr><td>screen</td><td class="mono text-small">{{ attempt.screen or '—' }}</td></tr>
         <tr><td>UTC offset, min</td><td class="mono text-small">{{ -attempt.timezone_offset if attempt.timezone_offset is not none else '—' }}</td></tr>
@@ -79,12 +80,13 @@
     </div>
   </div>
 
-  {% if same_ip or same_device %}
+  {% if same_ip or same_browser or same_model_count %}
   <div class="card" style="margin-bottom:18px">
     <h3 style="font-size:16px">overlapping sittings</h3>
+    <p class="text-small text-muted">{{ t('admin.overlap_hint', ip=same_ip_count, model=same_model_count) }}</p>
     <table class="data"><tbody>
-      {% for other in same_device %}
-        <tr><td><span class="badge badge-red">same device</span></td>
+      {% for other in same_browser %}
+        <tr><td><span class="badge badge-red">same browser</span></td>
           <td>{{ user_chip(other.user, 'sm') }}</td>
           <td class="num">{{ other.raw_score | points }}</td>
           <td class="text-right"><a class="btn btn-sm btn-outline" href="/admin/attempt/{{ other.id }}">→</a></td></tr>

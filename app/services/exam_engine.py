@@ -78,6 +78,7 @@ def start_attempt(
     user_agent: str | None = None,
     screen: str | None = None,
     timezone_offset: int | None = None,
+    browser: str | None = None,
 ) -> Attempt:
     """Create a new attempt, or return the live one if the participant already
     has a sitting in progress."""
@@ -120,6 +121,7 @@ def start_attempt(
         ip_address=ip,
         seen_ips=[ip],
         device_fingerprint=fingerprint,
+        browser_mark=browser,
         user_agent=(user_agent or "")[:400] or None,
         screen=screen,
         timezone_offset=timezone_offset,

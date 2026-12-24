@@ -1098,14 +1098,9 @@ async def save_exam(exam_id: int, request: Request, ctx: PageContext = Depends(g
 
     policy = dict(exam.anticheat_policy or {})
     for key in (
-        "block_duplicate_ip", "block_duplicate_device", "require_fullscreen",
-        "track_focus_loss", "block_copy_paste", "detect_collusion",
+        "require_fullscreen", "track_focus_loss", "block_copy_paste", "detect_collusion",
     ):
         policy[key] = form.get(f"policy__{key}") == "on"
-    if str(form.get("policy__ip_account_threshold", "")).isdigit():
-        policy["ip_account_threshold"] = max(
-            1, min(200, int(form["policy__ip_account_threshold"]))
-        )
     if str(form.get("policy__max_focus_losses", "")).isdigit():
         policy["max_focus_losses"] = max(0, min(100, int(form["policy__max_focus_losses"])))
     exam.anticheat_policy = policy

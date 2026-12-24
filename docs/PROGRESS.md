@@ -53,10 +53,13 @@ issue, test and migration figures are out of date.
 - Exam measurement (M1-M8 in [AGENTS.md](../AGENTS.md)) was rebuilt, in production since 24 Dec:
   event stream in `services/telemetry.py`, player in `static/js/exam.js`. The same change
   fixed answers lost when given quickly one after another, and the Next button.
+- Addresses and devices no longer refuse anyone (issue 61), on `dev` since 24 Dec. In
+  production check Administration, Networks: it shows whether the site sees real addresses
+  or Railway's own (then set `NBO_TRUSTED_PROXY_HOPS`).
 - Questions are closed for practice until a reviewer opens them (`services/practice_pool.py`),
   in production since 24 Dec. **Practice stays empty until reviewers open questions** in the
   question bank.
-- 463 tests pass, 2 are skipped. One migration head: `c0e1f2a3b4d5`.
+- 465 tests pass, 2 are skipped. One migration head: `d1f2a3b4c5e6`.
 
 **Working on the next issues**
 

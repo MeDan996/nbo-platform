@@ -99,7 +99,7 @@ def exam_detail(slug: str, ctx: PageContext = Depends(get_context)):
             )
         )
         decision = anticheat.check_exam_access(
-            ctx.db, ctx.user, exam, ctx.ip, ctx.fingerprint
+            ctx.db, ctx.user, exam, ctx.ip, ctx.fingerprint, ctx.browser
         )
     return templates.page(
         ctx,
@@ -116,11 +116,18 @@ def exam_detail(slug: str, ctx: PageContext = Depends(get_context)):
 # Starting
 # --------------------------------------------------------------------------- #
 @router.post("/{slug}/start")
-def start(request: Request, slug: str, ctx: PageContext = Depends(get_context)):
+def start(
+    request: Request,
+    slug: str,
+    ctx: PageContext = Depends(get_context),
+    confirm: str = Form(""),
+):
     user = require_user(ctx.user)
     exam = _get_exam(ctx, slug)
 
-    decision = anticheat.check_exam_access(ctx.db, user, exam, ctx.ip, ctx.fingerprint)
+    decision = anticheat.check_exam_access(
+        ctx.db, user, exam, ctx.ip, ctx.fingerprint, ctx.browser
+    )
     if decision.denied:
         anticheat.record_denial(ctx.db, user, exam, decision)
         return templates.page(
@@ -132,6 +139,10 @@ def start(request: Request, slug: str, ctx: PageContext = Depends(get_context)):
             decision=decision,
         )
 
+    if decision.context.get("browser_used_by_other") and not confirm:
+        # The page asks the student to confirm that they are signed in as themselves.
+        return redirect(ctx, f"/survival/{exam.slug}")
+
     attempt = exam_engine.start_attempt(
         ctx.db,
         user,
@@ -140,6 +151,7 @@ def start(request: Request, slug: str, ctx: PageContext = Depends(get_context)):
         fingerprint=ctx.fingerprint,
         user_agent=request.headers.get("user-agent"),
         screen=request.headers.get("x-nbo-screen"),
+        browser=ctx.browser,
     )
     return redirect(ctx, f"/survival/attempt/{attempt.id}")
 

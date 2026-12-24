@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (463 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (465 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -155,11 +155,14 @@ easiest way to use an LLM. Timing and photographs only make it harder and leave 
 
 `services/anticheat.py`, `models/security.py`, `routers/admin.py`, `static/js/fingerprint.js`.
 
-- **Before an exam:** blocks a used-up attempt, a device that already sat the exam under
-  another account, and too many accounts from an unknown address. School networks can be
-  allowed. Every refusal is recorded, and an admin can grant an exception.
+- **Before an exam:** refuses an account only for its own reasons (attempts used up, not
+  enrolled, banned) or because an admin blocked an address by hand. **Never refuse by address
+  or device:** mobile networks and schools share addresses, and phones of one model have the
+  same fingerprint. `Attempt.browser_mark` is the hash of a random cookie and identifies the
+  very same browser; a second student in it confirms who they are and is flagged for review.
+  Every refusal is recorded, and an admin can grant an exception.
 - **During and after:** rules raise flags with a severity: leaving often, pasting, changing
-  networks, implausible pace, high score in a short time, shared device, matching wrong
+  networks, implausible pace, high score in a short time, shared browser, matching wrong
   answers. The severities add up to a risk score from 0 to 100.
 - **Review:** `/admin/integrity` lists flags; an admin sees one sitting with its events, and
   confirms, dismisses, voids or restores. **Nothing is voided automatically.** Keep this.

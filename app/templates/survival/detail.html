@@ -46,6 +46,15 @@
     </div>
   {% else %}
     <form method="post" action="/survival/{{ exam.slug }}/start" style="margin-top:16px">
+      {% if decision and decision.context.get('browser_used_by_other') %}
+      <div class="flash flash-warn">
+        <p style="margin:0 0 10px">{{ t('survival.browser_used') }}</p>
+        <label class="checkbox"><input type="checkbox" name="confirm" value="1" required>
+          <span>{{ t('survival.confirm_me', name=user.full_name, username=user.username) }}</span></label>
+      </div>
+      {% else %}
+      <p class="text-small text-center" style="margin:0 0 10px">{{ t('survival.signed_in_as', name=user.full_name, username=user.username) }}</p>
+      {% endif %}
       <button class="btn btn-primary btn-lg btn-block" type="submit">
         {% if decision and decision.rule == 'resume' %}{{ t('survival.resume') }}
         {% else %}{{ t('survival.start') }}{% endif %}
