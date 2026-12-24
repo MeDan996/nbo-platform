@@ -10,7 +10,9 @@ This section is current. The sections below it date from 29 Nov, and their commi
 issue, test and migration figures are out of date.
 
 **Summary and roadmap** of the four modules: [AGENTS.md](../AGENTS.md) for agents,
-[overview.html](overview.html) for people. Update both when a module changes.
+[overview.html](overview.html) for people. Update both when a module changes. The rounds
+(20,000, 10,000, 100 and 25 students), the order of work and the task list (issues #56 to
+#95 in production) are in [PLAN.md](PLAN.md).
 
 **State**
 

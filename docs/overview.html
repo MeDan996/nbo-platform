@@ -26,6 +26,7 @@ table{border-collapse:collapse;width:100%;font-size:15.5px}th,td{text-align:left
 .axis{display:flex;justify-content:space-between;font-size:13.5px;color:var(--soft);margin-top:4px}.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;margin:12px 0 0}.key span::before{content:"";display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-1px;border-radius:3px;background:var(--c)}
 .steps{list-style:none;padding:0;max-width:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:18px 0}.steps li{background:var(--field);padding:16px;margin:0}.steps li:nth-child(4){background:var(--deep);color:var(--bg)}.steps b{display:block;font-size:17px;margin-bottom:4px}.steps span{font-size:14.5px;line-height:1.4;display:block}
 .phase{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:4px 30px;border-top:1px solid var(--line);padding:16px 0}.phase h3{margin:0}.phase p{margin:0}
+.rounds{margin:20px 0 24px}.rounds div{display:grid;grid-template-columns:5.2em minmax(0,1fr);column-gap:14px;align-items:center;margin:12px 0}.rounds b{font-size:26px;line-height:1.1;grid-row:span 2}.rounds div::after{content:"";order:-1;grid-column:2;height:16px;width:var(--w);min-width:3px;background:var(--leaf);border-radius:3px}.rounds b{order:-2}.rounds span{font-size:15px}
 .ask{counter-reset:a;list-style:none;padding:0;max-width:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 34px}.ask li{margin:0;border-top:3px solid var(--deep);padding-top:10px}.ask b{display:block}
 @media(max-width:820px){.hero,.two{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.ask{grid-template-columns:minmax(0,1fr)}.phase{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:15px}.stack thead{display:none}.stack tr{display:block;border-top:1px solid var(--line);padding:10px 0}.stack td{display:block;border:0;padding:2px 0}.stack td[data-l]::before{content:attr(data-l) ": ";color:var(--soft);font-weight:500}}
@@ -99,15 +100,16 @@ table{border-collapse:collapse;width:100%;font-size:15.5px}th,td{text-align:left
 </div></section>
 
 <section class="band" id="order"><div class="in">
-<h2>Measuring is done; now we need real exams and decisions</h2>
-<p><span class="tag p">Proposal</span> The order, not a calendar. Dates depend on who joins and when the next exams are.</p>
-<div class="phase"><h3>Agree</h3><p>Settle the decisions below and start the legal check.</p></div>
-<div class="phase"><h3>Measure correctly <span class="tag">Done</span></h3><p>The full trail of an exam is recorded and students are told. Still to do: a test with as many simultaneous users as we expect.</p></div>
-<div class="phase"><h3>Compute</h3><p>Turn the trail into the measures above and show one sitting as a timeline. Run silently on real exams.</p></div>
-<div class="phase"><h3>Standing and progress</h3><p>Regions, "Where I stand", advice and fair progress. This can go on beside the two steps above, so it suits a second group of contributors.</p></div>
-<div class="phase"><h3>Committee</h3><p>Its role, cases, two opinions, appeal, and a record of every action.</p></div>
-<div class="phase"><h3>Photographs</h3><p>Only after consent and the committee are in place: nobody is photographed before someone is responsible for the pictures.</p></div>
-<div class="phase"><h3>Flags from statistics</h3><p>Limits set with data from supervised exams, and a fairer check for similar answers.</p></div>
+<h2>Four rounds, from 20,000 students to 25</h2>
+<div class="rounds"><div style="--w:100%"><b>20,000</b><span>Round 1, all at the same time</span></div><div style="--w:50%"><b>10,000</b><span>Round 2, half of round 1</span></div><div style="--w:1%"><b>100</b><span>Round 3, at most</span></div><div style="--w:.4%"><b>25</b><span>Final</span></div></div>
+<p>All students are from Kyrgyzstan. The first two rounds are a test of size: today's site can carry only a small part of round 1, and some checks would refuse honest students. The last two are a test of care, best held in a supervised room.</p>
+<p>The work is written down as 40 tasks in the Issues panel of the site.</p>
+<div class="phase"><h3>Now</h3><p>The owner's decisions, a test that imitates 20,000 students, and two urgent repairs: honest students refused at the start, and exam questions that appear in practice.</p></div>
+<div class="phase"><h3>Before round 1</h3><p>Carry 20,000 students, register them with regions and schools, recover passwords, prepare the paper safely, a control panel for the day, and two rehearsals. Round 1 goes ahead only if the rehearsals pass.</p></div>
+<div class="phase"><h3>Between rounds 1 and 2</h3><p>The analysis runs quietly on round 1. Its limits are set from real data, and the committee practises on trial cases.</p></div>
+<div class="phase"><h3>Before round 2</h3><p>Choosing who goes on, sittings shown as a timeline, fair comparison of answers, the committee with a right of appeal, and photographs if the legal answer allows them. <span class="tag p">Proposal</span> No camera in round 1.</p></div>
+<div class="phase"><h3>Before round 3</h3><p>A supervised room, and written answers marked by two people.</p></div>
+<div class="phase"><h3>Any time</h3><p>Matching questions, advice on what to practise, and progress that allows for easy and hard exams.</p></div>
 </div></section>
 
 <section class="band field" id="decide"><div class="in">
@@ -120,7 +122,7 @@ table{border-collapse:collapse;width:100%;font-size:15.5px}th,td{text-align:left
 <li><b>What do families sign?</b>And who checks it against the law?</li>
 <li><b>Which regions do we use?</b>By the school's place or the student's home?</li>
 <li><b>What is public?</b>Name, school, rank, topics?</li>
-<li><b>How many sit at once?</b>This sets the load test.</li>
+<li><b>When and how long are the rounds?</b>And how are equal marks at the limit treated?</li>
 <li><b>Can the first exams be supervised?</b>They give the honest baseline that the statistics need.</li>
 </ol></div></section>
 

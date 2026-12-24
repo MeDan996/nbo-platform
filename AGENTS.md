@@ -94,7 +94,7 @@ question are not recognised as duplicates; review error messages are in English 
   only); resize; full screen; network lost and back. The server adds start, resume, submit
   and every change of an answer with before and after.
 - **Practice sets do not keep** the detailed kinds (`DETAIL_KINDS`), until the owner decides
-  question 1 in section 8.
+  which exams are watched (issue #57).
 - `anticheat.departures()` turns the stream into (left, returned) pairs: one tab switch is
   one departure, and a reload within 10 s is none.
 - Students see what is recorded before they start (`survival.recorded_notice`). **Change that
@@ -109,7 +109,7 @@ time zone (M8). Migration `b9d0e1f2a3c4`. **Attempts from before it have wrong t
 departures: do not use them to judge anyone or to set limits.** They have no events with a
 `client_ms`.
 
-Not done yet: a load test (it needs the number of students, question 8).
+Not done yet: a load test (issue #60).
 
 ### GOAL
 
@@ -267,31 +267,17 @@ weak and what to improve; and how they progress.
 - Compute group figures when an exam closes, and store them.
 - Show each student only their own details; let them choose what is public.
 
-## 7. Order of work (PROPOSAL)
+## 7. Rounds, plan and open decisions
 
-| Phase | Contents | Needs |
-| --- | --- | --- |
-| 0. Agree | The decisions in section 8; legal advice started | Owner |
-| 1. Measure correctly | **Done 24 Dec** except the load test | Question 8 |
-| 2. Metrics | `attempt_metrics`, `answer_metrics`, a page to view one sitting as a timeline; silent run on real exams | 1 |
-| 3. Standing and progress | Regions, "Where I stand", advice, S1-S7 | Regions; can run beside 1 and 2 |
-| 4. Committee | Role, cases, two opinions, appeal, audit | 0 |
-| 5. Photographs | Consent, capture, private storage, deletion | 0, 4 |
-| 6. Flags from statistics | Comparison within the exam, families of signals, new similarity index, limits set on supervised exams | 2, 4 and data from real exams |
+Given by the owner on 24 Dec: four rounds, all students from Kyrgyzstan. **Round 1: up to
+20,000 at the same time. Round 2: up to 10,000. Round 3: at most 100. Final: 25.**
 
-Measuring comes first because behaviour that was not recorded can never be recovered. Photographs
-come after the committee, because nobody should be photographed before someone is
-responsible for the pictures.
+Design everything in modules 2 to 4 for 20,000 simultaneous students: no work at submission or
+on a result page that grows with the number of students, no loading of all sittings into
+memory, no limit by address or device that refuses honest students.
 
-## 8. Decisions needed from the owner
-
-1. Which exams are watched: official ones only (recommended), or practice too?
-2. Is a camera compulsory? What happens to a student who has none or refuses?
-3. How long are photographs and event data kept, and who deletes them?
-4. Who sits on the committee, how many opinions decide, and how does a student appeal?
-5. What do students and parents sign, and who checks the law?
-6. Which regions and districts are used? Is it the school's region or the student's home?
-7. What may other people see about a student: name, school, rank, topics?
-8. How many students will sit at the same time? This sets the load test.
-9. Can the first exams with new measurement be supervised in a room? They give the honest
-   baseline that the statistics need.
+[docs/PLAN.md](docs/PLAN.md) has the measurements, the order of work and the task list. The
+tasks are issues #56 to #95 in the production Issues panel. Take the lowest-numbered one
+whose "Do first" issues are done; set it to "working on" and later to "done" through a
+migration that matches it by number **and** wording. Issues #56 to #59 are decisions for the owner:
+do not answer them yourself.
