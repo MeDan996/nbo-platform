@@ -28,6 +28,32 @@
     try { localStorage.setItem(MODEL, model.value); } catch (e) {}
   });
 
+  /* The author can draw what is meant, over the picture or on an empty sheet. */
+  var sketching = part("sketching"), padRoot = dialog.querySelector("[data-sketch]");
+  var pad = window.Sketchpad(padRoot), kinds = dialog.querySelectorAll("input[name=figure-sketch]");
+  var kindNow = "none";
+
+  function kind() { return mode() === "change" ? dialog.querySelector("input[name=figure-sketch]:checked").value : "none"; }
+
+  /* True if there is no drawing, or the author lets it go. */
+  function maySketchGo() {
+    return kindNow === "none" || !pad.drawn() || window.confirm(dialog.dataset.loseSketch);
+  }
+
+  function newSheet() {
+    kindNow = kind();
+    padRoot.hidden = kindNow === "none";
+    prompt.placeholder = prompt.getAttribute(
+      "data-" + (kindNow !== "none" ? "sketch" : mode()) + "-hint");
+    if (padRoot.hidden) return;
+    var image = new Image(), wanted = kindNow, mine = ++sheets;
+    image.onload = function () {
+      if (mine === sheets) pad.start(wanted === "over" ? image : null, image.naturalWidth, image.naturalHeight);
+    };
+    image.src = before.src;
+  }
+  var sheets = 0;
+
   function say(text) { status.textContent = text || ""; }
   function mode() { return dialog.querySelector("input[name=figure-mode]:checked").value; }
 
@@ -39,6 +65,7 @@
     generate.disabled = on;
     from.disabled = on;
     model.disabled = on;
+    Array.prototype.forEach.call(kinds, function (radio) { radio.disabled = on; });
     prompt.readOnly = on;
     Array.prototype.forEach.call(modes, function (radio) { radio.disabled = on; });
   }
@@ -57,6 +84,8 @@
     before.src = shown ? shown.getAttribute("src") : "";
   }
 
+  var sourceNow = null, modeNow = null;
+
   function chooseSource() {
     if (mode() === "change") {
       from.value = locale;
@@ -64,8 +93,11 @@
       /* Figures mostly come from IBO papers, so English is the likely source. */
       from.value = locale === "en" ? "ru" : "en";
     }
-    prompt.placeholder = prompt.getAttribute("data-" + mode() + "-hint");
+    sketching.hidden = mode() !== "change";
     reset();
+    newSheet();
+    sourceNow = from.value;
+    modeNow = mode();
   }
 
   function read(response) {
@@ -114,19 +146,37 @@
       from.value = locale;
       prompt.value = "";
       modes[0].checked = true;
+      kinds[0].checked = true;
       chooseSource();
       dialog.showModal();
     });
   });
 
   Array.prototype.forEach.call(modes, function (radio) {
-    radio.addEventListener("change", chooseSource);
+    radio.addEventListener("change", function () {
+      if (maySketchGo()) chooseSource();
+      else Array.prototype.forEach.call(modes, function (r) { r.checked = r.value === modeNow; });
+    });
   });
-  from.addEventListener("change", reset);
-  part("close").addEventListener("click", function () { dialog.close(); });
+  Array.prototype.forEach.call(kinds, function (radio) {
+    radio.addEventListener("change", function () {
+      if (maySketchGo()) newSheet();
+      else Array.prototype.forEach.call(kinds, function (r) { r.checked = r.value === kindNow; });
+    });
+  });
+  from.addEventListener("change", function () {
+    if (!maySketchGo()) { from.value = sourceNow; return; }
+    sourceNow = from.value;
+    reset();
+    newSheet();
+  });
+  part("close").addEventListener("click", function () { if (maySketchGo()) dialog.close(); });
+  dialog.addEventListener("cancel", function (event) { if (!maySketchGo()) event.preventDefault(); });
   dialog.addEventListener("close", function () { ticket += 1; });
 
   generate.addEventListener("click", function () {
+    var sketch = kind();
+    if (sketch !== "none" && !pad.drawn()) { say(dialog.dataset.emptySketch); return; }
     var mine = ++ticket;
     busy(true);
     keep.disabled = true;
@@ -134,7 +184,8 @@
     fetch(dialog.dataset.url + "/" + figure + "/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: mode(), from_locale: from.value, to_locale: locale, prompt: prompt.value, model: model.value })
+      body: JSON.stringify({ mode: mode(), from_locale: from.value, to_locale: locale, prompt: prompt.value, model: model.value,
+        sketch_kind: sketch === "none" ? "" : sketch, sketch: sketch === "none" ? "" : pad.picture() })
     }).then(read).then(function (body) {
       if (mine !== ticket) return;
       after.src = body.image;

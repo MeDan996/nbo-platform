@@ -7,6 +7,7 @@ told what to write.
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 
@@ -16,6 +17,7 @@ from app.services.translation import LANGUAGE_NAMES
 log = logging.getLogger("nbo")
 
 MAX_PROMPT = 2000
+MAX_SKETCH = 12 * 1024 * 1024
 # The formats the model accepts.
 EDITABLE_TYPES = ("image/png", "image/jpeg", "image/webp")
 
@@ -97,6 +99,48 @@ def _wording(labels: list[tuple[str, str]], target: str) -> list[str]:
     if kept:
         parts.append("Leave these texts exactly as they are: " + ", ".join(kept))
     return parts
+
+
+# How the author's drawing, sent as a second image, is to be understood.
+_SKETCHES = {
+    "over": (
+        "You get two images. The first is the figure. The second is the same figure with "
+        "marks the author drew on it by hand to show what to change and where: arrows, "
+        "outlines, crossed-out parts, rough shapes, short notes. Do what the marks say. "
+        "They are instructions and not part of the figure, so none of them may be left in "
+        "the result. Where they show something to add, draw it properly at that place and "
+        "size, in the style of the figure."
+    ),
+    "blank": (
+        "You get two images. The first is the figure. The second is a rough sketch by the "
+        "author that shows how the changed figure, or the changed part of it, should look. "
+        "Take shapes, positions, proportions and labels from the sketch, but not its "
+        "looks: draw everything properly, in the style of the first image, without the "
+        "sketch's shaky lines and flat colours."
+    ),
+}
+
+
+def build_sketch_prompt(kind: str, note: str) -> str:
+    return "\n\n".join([
+        _INTRO,
+        _SKETCHES[kind],
+        *(["The author explains: " + note] if note else []),
+        "Everything the change does not concern stays exactly as in the first image: "
+        "drawing, data points, lines, colours, lettering and the language of the text.",
+    ])
+
+
+def read_sketch(data_url: str) -> bytes | None:
+    """The PNG in a data URL from the drawing pad, or None if it is not one."""
+    head, _, body = data_url.partition(",")
+    if head != "data:image/png;base64" or len(body) > MAX_SKETCH * 4 // 3 + 4:
+        return None
+    try:
+        data = base64.b64decode(body, validate=True)
+    except ValueError:
+        return None
+    return data if data.startswith(b"\x89PNG\r\n\x1a\n") else None
 
 
 def build_prompt(

@@ -40,9 +40,15 @@ issue, test and migration figures are out of date.
   production since 24 Dec (`ed93c6c`). Imports
   use the text model (`AZURE_OPENAI_*`), which has to be able to read pictures; nobody has
   confirmed yet that it works in production. The archive tables keep their `ibo_` names.
-- Issue 45 (choose the image model) is on `dev`: set the second model with
-  `AZURE_IMAGE_2_*`, see [ENVIRONMENTS.md](ENVIRONMENTS.md). Open: 47 (sketch to guide it).
-- 418 tests pass, 2 are skipped. One migration head: `e6a7b8c9d0f1`.
+- Issue 45 (choose the image model) is in production since 24 Dec (`ff959b3`). More models
+  are added with `AZURE_IMAGE_2_*`, see [ENVIRONMENTS.md](ENVIRONMENTS.md).
+- Issue 47 (a drawing to guide the image model) is on `dev`. The pad is
+  `static/js/sketch.js`. The drawing goes to the model as a second image, which every GPT
+  image model takes; what it means is explained in `figure_edit.build_sketch_prompt`. If
+  marks are left in the results, try the API's `markup` field: it is made for drawings
+  over a picture, but documented for GPT Image 2.5 only and not checked on Azure.
+- No open issues in the panel besides 47.
+- 430 tests pass, 2 are skipped. One migration head: `f7b8c9d0e1a2`.
 
 **Working on the next issues**
 
