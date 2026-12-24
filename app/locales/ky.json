@@ -577,7 +577,7 @@
   "import.tick_all": "Баарын белгилөө",
   "import.tick": "Тапшырманы белгилөө",
   "import.tick_clean": "Эскертүүсү жоктарды гана белгилөө",
-  "import.cannot_tick": "Адегенде бул тапшырманы ачып оңдоңуз",
+  "import.cannot_tick": "Мындай түрдө бекитүүгө болбойт. Ачып оңдоңуз же четке кагыңыз",
   "import.approve_ticked": "Белгиленгендерди бекитүү",
   "import.bulk_count": "Белгиленди: {count}",
   "import.bulk_confirm": "Тапшырмаларды ({count}) ачпай туруп бекитесизби?",
@@ -585,5 +585,14 @@
   "import.bulk_working": "Бекитилүүдө: {total} ичинен {done}. Баракты жаппаңыз.",
   "import.bulk_failed": "Бир нерсе туура эмес болду. Бекитилгендер сакталды; баракты жаңыртып, улантыңыз.",
   "import.bulk_done": "Бекитилди: {count}.",
-  "import.bulk_skipped": "Көйгөйдөн улам бекитилген жок: {count}. Кызыл белгилерди караңыз."
+  "import.bulk_skipped": "Көйгөйдөн улам бекитилген жок: {count}. Кызыл белгилерди караңыз.",
+  "import.tick_similar": "Кайталангандарды белгилөө",
+  "import.reject_ticked": "Белгиленгендерди четке кагуу",
+  "import.bulk_confirm_reject": "Тапшырмаларды ({count}) четке кагасызбы? Четке кагылганын кийин кайра кароого болот.",
+  "import.bulk_similar": "Алардын {count} буга чейин барларга окшош.",
+  "import.bulk_blocked": "Алардын {count} олуттуу көйгөйү бар, алар өзгөрүүсүз калат.",
+  "import.bulk_rejected": "Четке кагылды: {count}.",
+  "import.warning.similar": "Кайталанганга окшойт",
+  "import.looks_like": "Төмөнкүлөрдүн тексти менен дээрлик бирдей:",
+  "import.same_import": "ушул импортто"
 }

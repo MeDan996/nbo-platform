@@ -8,6 +8,8 @@ A question is a dict (stored in ImportQuestion.data):
                             {"printed", "olympiad_id", "year", "paper", "number"};
                             olympiad_id is None if the name or the year is unclear
     in_archive              the archive question with that source, if there is one
+    similar                 questions with nearly the same wording (see similar.py):
+                            [{"kind": "archive" or "import", "id", "label", "score"}]
     first_page, last_page   in the file it came from
     section, points
     stem                    blocks: {"kind": "text", "text"} |
@@ -142,7 +144,7 @@ def question_from_reply(raw: dict) -> dict:
             "explanation": tidy(item["explanation"]), "reason": "",
         })
     return {
-        "language": re.sub(r"[^a-z]", "", raw["language"].lower())[:2], "source": None, "in_archive": None,
+        "language": re.sub(r"[^a-z]", "", raw["language"].lower())[:2], "source": None, "in_archive": None, "similar": [],
         "part": _LIST_MARK.sub("", tidy(raw["part"])).strip(), "number": tidy(raw["number"]).strip("."), "label": "",
         "first_page": raw["page"], "last_page": max(raw["page"], raw["last_page"]),
         "section": raw["section"], "points": raw["points"] or None,
@@ -262,6 +264,9 @@ def check(question: dict) -> list[dict]:
         found.append({"code": "source_unclear", "answer": source["printed"]})
     if question.get("in_archive"):
         found.append({"code": "in_archive"})
+    if question.get("similar"):
+        best = question["similar"][0]
+        found.append({"code": "similar", "answer": f"{best['label']}, {best['score']}%"})
     for block in question["stem"]:
         if block.get("missing"):
             found.append({"code": "picture_missing"})

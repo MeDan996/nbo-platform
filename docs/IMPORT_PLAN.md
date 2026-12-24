@@ -5,11 +5,11 @@ Agreed with the owner on 23 Dec 2026. Each stage ships on its own.
 1. **Archive for any olympiad.** Built 23 Dec: `ibo_olympiads`, the Olympiad filter,
    labels with the real source, `statements.needs_answer`.
 2. **First imports:** PDF, CSV, Excel and JSON, with the whole flow below. Built 23 Dec
-   at `/creative/imports`. See "Still to check" for what the real model has been tried on.
+   at `/creative/imports`. The end of this page says what the real model has been tried on.
 3. **Remaining formats:** Word, photos and scans, Canvas exports, and collections, where each
-   question has a source of its own. Built 24 Dec. Not yet tried with the real model.
-4. **Finishing:** duplicates across banks. Bulk approval was built 24 Dec: ticks in the
-   question list; an AI-suggested answer stays unofficial. (Redrawing a figure's frame by
+   question has a source of its own. Built 24 Dec.
+4. **Finishing:** built 24 Dec. Bulk approval and rejection with ticks in the question
+   list (an AI-suggested answer stays unofficial), and duplicates pointed out. (Redrawing a figure's frame by
    hand is already in stage 2.)
 
 ## The flow
@@ -61,6 +61,9 @@ Progress is kept in the database, so a job continues after a deployment.
   the source line.
 - Names are compared without regard to case, signs or look-alike Cyrillic letters.
 - A question whose source is in the archive already cannot be approved; it is linked.
+- Duplicates (`similar.py`) are found by wording, in the archive and earlier in the same
+  import, after extraction and again when a job is sent for review. This is a warning, not
+  a ban. Translations are not found, nor are copies already inside the archive.
 - When a paper's numbering starts again (USABO Part C), the archive number continues and
   the label keeps the part ("C 1").
 
@@ -74,8 +77,7 @@ Progress is kept in the database, so a job continues after a deployment.
   follow in the same file, from block 116 of 118. ЭАБО is the IBO; ВОБ appears to be the
   All-Russian olympiad (not the British one). The rest are textbook questions.
 
-## Still to check
+## What the real model has been tried on
 
-The owner imported Toronto on dev with the real model on 24 Dec and said it works well.
-Next: USABO 2018. Expect 123 questions, with answers equal to the highlighted options. Then the Word
-file: about 220 requests to the model, so try it last.
+The owner imported Toronto 2026 and USABO 2018 on dev on 24 Dec and found both good. Not
+tried yet: the Word file (about 220 requests to the model), a Canvas export, photos.

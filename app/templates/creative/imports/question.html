@@ -35,6 +35,12 @@
   {% if request.query_params.get('bad_picture') %}<div class="flash flash-error" role="alert">{{ t('import.error.bad_picture') }}</div>{% endif %}
   {% if row.warnings and row.status.value == 'waiting' %}<div class="row row-wrap" style="gap:6px;margin-bottom:14px">{% for w in row.warnings %}{{ warning(w, t) }}{% endfor %}</div>{% endif %}
 
+  {% if q.similar and row.status.value == 'waiting' %}
+  <div class="flash flash-warn">{{ t('import.looks_like') }}
+    {% for s in q.similar %}<a target="_blank" rel="noopener" href="{{ '/creative/archive/' ~ s.id if s.kind == 'archive' else base ~ s.id }}">{{ s.label }}</a>
+      ({{ s.score }}%{{ ', ' ~ t('import.same_import') if s.kind == 'import' }}){{ '; ' if not loop.last }}{% endfor %}</div>
+  {% endif %}
+
   <div class="imp">
     <div class="imp-source card">
       <h2 style="font-size:16px">{{ t('import.source') }}{% if row.file %} · <span class="text-muted">{{ row.file.filename }}</span>{% endif %}</h2>

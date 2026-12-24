@@ -35,11 +35,13 @@ issue, test and migration figures are out of date.
   list and, if allowed, report issues and change their status. See [API.md](API.md).
   In
   production since 23 Dec (`828e92e`).
-- The archive can hold papers of any olympiad: stage 1 of [IMPORT_PLAN.md](IMPORT_PLAN.md),
-  on `dev` since 23 Dec and not yet in production. The tables keep their `ibo_` names.
-- Question banks can be imported (stages 2 and 3 of the same plan), on `dev` since 24 Dec.
-  Uses the text model (`AZURE_OPENAI_*`), which has to be able to read pictures.
-- 398 tests pass, 2 are skipped. One migration head: `c4e5f6a7b8d9`.
+- The archive holds papers of any olympiad, and question banks can be imported into it
+  (`/creative/imports`): stages 1-3 of [IMPORT_PLAN.md](IMPORT_PLAN.md) and bulk approval
+  are in production since 24 Dec (`e3c2ba5`). Stage 4, duplicates, is on `dev`. Imports
+  use the text model (`AZURE_OPENAI_*`), which has to be able to read pictures; nobody has
+  confirmed yet that it works in production. The archive tables keep their `ibo_` names.
+- Open issues: 45 (choose the image model) and 47 (sketch to guide the image model).
+- 410 tests pass, 2 are skipped. One migration head: `d5f6a7b8c9e0`.
 
 **Working on the next issues**
 
