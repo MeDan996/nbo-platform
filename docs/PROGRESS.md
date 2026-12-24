@@ -43,7 +43,9 @@ issue, test and migration figures are out of date.
   image model takes; what it means is explained in `figure_edit.build_sketch_prompt`. If
   marks are left in the results, try the API's `markup` field: it is made for drawings
   over a picture, but documented for GPT Image 2.5 only and not checked on Azure.
-- 430 tests pass, 2 are skipped. One migration head: `f7b8c9d0e1a2`.
+- The header measures itself (script in `base.html`): normal, `is-tight`, or `is-compact`
+  with the menu button. On `dev` since 24 Dec.
+- 431 tests pass, 2 are skipped. One migration head: `a8c9d0e1f2b3`.
 
 **Working on the next issues**
 
@@ -66,7 +68,6 @@ issue, test and migration figures are out of date.
 
 **Known follow-ups, not yet in the Issues panel**
 
-- On medium-width screens the header pushes items such as "Log out" off screen.
 - Review error and warning messages are in English only.
 - A local SQLite database made before 30 Nov lacks the new columns. Run migrations
   on it or start a fresh one.
