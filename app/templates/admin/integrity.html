@@ -52,6 +52,7 @@
                 <span class="badge badge-outline">{{ flag.status }}</span>
               {% endif %}
               {% if flag.attempt_id %}
+                <a class="btn btn-sm btn-outline" href="/admin/attempt/{{ flag.attempt_id }}/timeline">{{ t('sittings.open') }}</a>
                 <a class="btn btn-sm btn-ghost" href="/admin/attempt/{{ flag.attempt_id }}">→</a>
               {% endif %}
             </td>

@@ -116,3 +116,20 @@ class ExamStatistics(Base):
     question_stats: Mapped[dict] = mapped_column(JSON, default=dict)
     computed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     notes: Mapped[str | None] = mapped_column(String(400))
+
+
+class AttemptMetrics(Base):
+    """How one sitting went, computed from its events by services/exam_metrics.py.
+
+    Derived data: it can be deleted and computed again while the events exist.
+    """
+
+    __tablename__ = "attempt_metrics"
+
+    attempt_id: Mapped[int] = mapped_column(
+        ForeignKey("attempts.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    computed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    questions: Mapped[list] = mapped_column(JSON, default=list)

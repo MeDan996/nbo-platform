@@ -385,12 +385,18 @@ def departures(db: Session, attempt: Attempt) -> list[tuple[int, int | None]]:
     while the participant is still away.
     """
     db.flush()
-    rows = db.scalars(
+    return find_departures(attempt, db.scalars(
         select(AttemptEvent).where(
             AttemptEvent.attempt_id == attempt.id, AttemptEvent.kind.in_(PRESENCE_KINDS)
         )
+    ))
+
+
+def find_departures(attempt: Attempt, events) -> list[tuple[int, int | None]]:
+    """The same from events that are already loaded."""
+    timeline = sorted(
+        (event_ms(attempt, e), e.id, e.kind) for e in events if e.kind in PRESENCE_KINDS
     )
-    timeline = sorted((event_ms(attempt, e), e.id, e.kind) for e in rows)
     found: list[tuple[int, int | None]] = []
     left: int | None = None
     closed = False

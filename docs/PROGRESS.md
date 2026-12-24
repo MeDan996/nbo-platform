@@ -59,7 +59,9 @@ issue, test and migration figures are out of date.
 - Questions are closed for practice until a reviewer opens them (`services/practice_pool.py`),
   in production since 24 Dec. **Practice stays empty until reviewers open questions** in the
   question bank.
-- 465 tests pass, 2 are skipped. One migration head: `d1f2a3b4c5e6`.
+- Measures of each sitting (issue 82) and a timeline page for any student (part of 83) are on
+  `dev` since 25 Dec: Administration, an exam, "Students".
+- 477 tests pass, 2 are skipped. One migration head: `e2a3b4c5d6f7`.
 
 **Working on the next issues**
 

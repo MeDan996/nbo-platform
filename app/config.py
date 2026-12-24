@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     # How many requests for question bank imports run at the same time. 0 turns
     # the background work off.
     import_workers: int = 3
+    # Computes the measures of finished exams in the background. 0 turns it off.
+    metrics_workers: int = 1
     # The Azure OpenAI deployment that features such as the editor's translate
     # button call. Unless all three are set, those features are switched off.
     azure_openai_api_key: str = Field("", validation_alias="AZURE_OPENAI_API_KEY")
