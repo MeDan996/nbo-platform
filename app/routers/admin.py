@@ -21,7 +21,7 @@ from app.models.security import (
 from app.models.user import School, User
 from app.responses import redirect
 from app.services import exam_engine, stats
-from app.services.anticheat import recompute_risk
+from app.services.anticheat import departures, event_ms, recompute_risk, seconds_away
 from app.services.auth import require_admin
 from app.templating import PageContext, get_context, templates
 
@@ -136,10 +136,11 @@ def attempt_detail(
         ctx.db.scalars(
             select(AttemptEvent)
             .where(AttemptEvent.attempt_id == attempt.id)
-            .order_by(AttemptEvent.at.desc())
-            .limit(200)
+            .order_by(AttemptEvent.id.desc())
+            .limit(1000)
         )
     )
+    gaps = departures(ctx.db, attempt)
     same_ip = list(
         ctx.db.scalars(
             select(Attempt).where(
@@ -174,7 +175,8 @@ def attempt_detail(
         nav="admin",
         attempt=attempt,
         flags=flags,
-        events=events,
+        events=_event_rows(attempt, events),
+        away_seconds=seconds_away(gaps),
         same_ip=same_ip,
         same_device=same_device,
         logins=logins,
@@ -184,6 +186,35 @@ def attempt_detail(
             if f.related_user_id
         },
     )
+
+
+def _event_rows(attempt: Attempt, events: list[AttemptEvent]) -> list[dict]:
+    """Events newest first, with the time into the exam and the question on screen,
+    numbered and lettered as this participant saw them."""
+    papers = {
+        entry["eq"]: (number, entry.get("statements", []))
+        for number, entry in enumerate(attempt.question_order or [], start=1)
+    }
+    rows = []
+    for event in events:
+        ms = event_ms(attempt, event)
+        eq = event.exam_question_id or (event.payload or {}).get("exam_question_id")
+        number, statements = papers.get(eq, (None, []))
+        letters = {str(s): letter for s, letter in zip(statements, "ABCDEFGH")}
+        details = []
+        for key, value in (event.payload or {}).items():
+            if key == "changes":
+                details += [f"{letters.get(k, k)}: {old} → {new}" for k, (old, new) in value.items()]
+            elif key not in ("exam_question_id", "exam_id"):
+                details.append(f"{key}={value}")
+        minutes, seconds = divmod(ms // 1000, 60)
+        rows.append({
+            "event": event, "ms": ms, "time": f"{minutes}:{seconds:02d}",
+            "question": number, "statement": letters.get(str(event.statement_id), ""),
+            "details": ", ".join(details),
+        })
+    rows.sort(key=lambda r: (r["ms"], r["event"].id), reverse=True)
+    return rows
 
 
 @router.post("/flags/{flag_id}/resolve")

@@ -386,17 +386,77 @@ def recompute_risk(db: Session, attempt: Attempt) -> int:
 # --------------------------------------------------------------------------- #
 # Live monitoring, called as telemetry arrives
 # --------------------------------------------------------------------------- #
+AWAY_KINDS = {EventKind.WINDOW_BLUR, EventKind.TAB_HIDDEN}
+BACK_KINDS = {
+    EventKind.WINDOW_FOCUS, EventKind.TAB_VISIBLE, EventKind.PAGE_OPEN, EventKind.SUBMIT,
+}
+PRESENCE_KINDS = AWAY_KINDS | BACK_KINDS | {EventKind.PAGE_CLOSE}
+# A page closed and opened again within this time was reloaded, not left.
+RELOAD_MS = 10_000
+
+
+def event_ms(attempt: Attempt, event: AttemptEvent) -> int:
+    """When an event happened, in milliseconds since the attempt started."""
+    if event.client_ms is not None:
+        return event.client_ms
+    if event.at is None or attempt.started_at is None:
+        return 0
+    return int((event.at - attempt.started_at).total_seconds() * 1000)
+
+
+def departures(db: Session, attempt: Attempt) -> list[tuple[int, int | None]]:
+    """Each time the participant left the exam page: (left, returned) in milliseconds.
+
+    Switching tabs makes the browser report both a lost focus and a hidden page. That is
+    one departure, which ends when the page is seen or focused again. `returned` is None
+    while the participant is still away.
+    """
+    db.flush()
+    rows = db.scalars(
+        select(AttemptEvent).where(
+            AttemptEvent.attempt_id == attempt.id, AttemptEvent.kind.in_(PRESENCE_KINDS)
+        )
+    )
+    timeline = sorted((event_ms(attempt, e), e.id, e.kind) for e in rows)
+    found: list[tuple[int, int | None]] = []
+    left: int | None = None
+    closed = False
+    for ms, _, kind in timeline:
+        if kind in BACK_KINDS:
+            if left is not None and not (closed and ms - left < RELOAD_MS):
+                found.append((left, ms))
+            left, closed = None, False
+        elif left is None:
+            left, closed = ms, kind is EventKind.PAGE_CLOSE
+    if left is not None and not closed:
+        found.append((left, None))
+    return found
+
+
+def seconds_away(gaps: list[tuple[int, int | None]]) -> int:
+    return round(sum(back - left for left, back in gaps if back is not None) / 1000)
+
+
 def handle_event(db: Session, attempt: Attempt, kind: EventKind, payload: dict, ip: str) -> None:
-    """Persist one telemetry event and fire any rule it trips."""
-    exam = attempt.exam
+    """Persist one event and fire any rule it trips."""
     db.add(
         AttemptEvent(
             attempt_id=attempt.id, kind=kind, at=utcnow(), payload=payload or {}, ip_address=ip
         )
     )
+    apply_rules(db, attempt, [(kind, payload or {})], ip)
 
-    if kind in (EventKind.WINDOW_BLUR, EventKind.TAB_HIDDEN):
-        attempt.focus_losses += 1
+
+def apply_rules(
+    db: Session, attempt: Attempt, events: list[tuple[EventKind, dict]], ip: str
+) -> None:
+    """Fire the live rules once for a group of events that has just been stored."""
+    exam = attempt.exam
+    kinds = {kind for kind, _ in events}
+
+    if kinds & PRESENCE_KINDS:
+        gaps = departures(db, attempt)
+        attempt.focus_losses = len(gaps)
         limit = int(exam.policy("max_focus_losses", 5))
         if exam.policy("track_focus_loss", True) and attempt.focus_losses > limit:
             raise_flag(
@@ -407,10 +467,14 @@ def handle_event(db: Session, attempt: Attempt, kind: EventKind, payload: dict, 
                 rule="excessive_focus_loss",
                 severity=FlagSeverity.MEDIUM,
                 message="left_exam_window_repeatedly",
-                details={"count": attempt.focus_losses, "limit": limit},
+                details={
+                    "count": attempt.focus_losses,
+                    "limit": limit,
+                    "seconds_away": seconds_away(gaps),
+                },
             )
 
-    elif kind is EventKind.PASTE and exam.policy("block_copy_paste", True):
+    if EventKind.PASTE in kinds and exam.policy("block_copy_paste", True):
         raise_flag(
             db,
             attempt=attempt,
@@ -419,10 +483,12 @@ def handle_event(db: Session, attempt: Attempt, kind: EventKind, payload: dict, 
             rule="paste_detected",
             severity=FlagSeverity.LOW,
             message="content_pasted_into_answer",
-            details={"length": payload.get("length")},
+            details={
+                "length": max(p.get("length") or 0 for k, p in events if k is EventKind.PASTE)
+            },
         )
 
-    elif kind is EventKind.FULLSCREEN_EXIT and exam.policy("require_fullscreen", False):
+    if EventKind.FULLSCREEN_EXIT in kinds and exam.policy("require_fullscreen", False):
         raise_flag(
             db,
             attempt=attempt,
@@ -433,6 +499,11 @@ def handle_event(db: Session, attempt: Attempt, kind: EventKind, payload: dict, 
             message="left_fullscreen_mode",
         )
 
+    check_network(db, attempt, ip)
+    recompute_risk(db, attempt)
+
+
+def check_network(db: Session, attempt: Attempt, ip: str) -> None:
     # An address change mid-exam can be a phone switching towers, or it can be a
     # second person picking up the session. Low severity; the review queue sorts it.
     if ip and attempt.ip_address and ip != attempt.ip_address:
@@ -451,8 +522,7 @@ def handle_event(db: Session, attempt: Attempt, kind: EventKind, payload: dict, 
                 message="multiple_networks_during_attempt",
                 details={"ips": seen},
             )
-
-    recompute_risk(db, attempt)
+            recompute_risk(db, attempt)
 
 
 # --------------------------------------------------------------------------- #

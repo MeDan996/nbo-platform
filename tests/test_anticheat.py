@@ -207,6 +207,9 @@ def test_repeated_focus_loss_raises_a_flag_and_risk(db):
 
     for _ in range(4):
         handle_event(db, attempt, EventKind.WINDOW_BLUR, {}, "91.213.10.5")
+        handle_event(db, attempt, EventKind.TAB_HIDDEN, {}, "91.213.10.5")
+        handle_event(db, attempt, EventKind.TAB_VISIBLE, {}, "91.213.10.5")
+        handle_event(db, attempt, EventKind.WINDOW_FOCUS, {}, "91.213.10.5")
 
     flags = db.query(CheatFlag).filter(CheatFlag.attempt_id == attempt.id).all()
     assert [f.rule for f in flags] == ["excessive_focus_loss"]

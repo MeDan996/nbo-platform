@@ -12,11 +12,12 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, EnumType, UtcDateTime
-from app.models.enums import AttemptStatus, EventKind
+from app.models.enums import AttemptStatus, EventKind, QuestionType
 
 if TYPE_CHECKING:
     from app.models.exam import Exam, ExamQuestion
@@ -119,6 +120,7 @@ class AttemptAnswer(Base):
     # {"<statement_id>": true|false}
     per_statement_correct: Mapped[dict] = mapped_column(JSON, default=dict)
 
+    # Total time the question was on a visible page, over all visits.
     seconds_spent: Mapped[int] = mapped_column(Integer, default=0)
     revision_count: Mapped[int] = mapped_column(Integer, default=0)
     flagged_for_review: Mapped[bool] = mapped_column(Boolean, default=False)  # by the participant
@@ -138,6 +140,11 @@ class AttemptAnswer(Base):
             return bool(str(self.response.get("text") or "").strip())
         if "value" in self.response:
             return self.response.get("value") is not None
+        if self.exam_question is not None and self.exam_question.question.question_type in (
+            QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI,
+        ):
+            # Every box is saved as true or false, so only a ticked one is an answer.
+            return any(v is True for v in self.response.values())
         return any(v is not None for v in self.response.values())
 
 
@@ -145,6 +152,10 @@ class AttemptEvent(Base):
     """Proctoring telemetry. Append-only; never rewritten after the fact."""
 
     __tablename__ = "attempt_events"
+    # A batch sent twice is stored once. Events the server writes have no page or seq.
+    __table_args__ = (
+        UniqueConstraint("attempt_id", "page_id", "seq", name="uq_attempt_event_seq"),
+    )
 
     attempt_id: Mapped[int] = mapped_column(
         ForeignKey("attempts.id", ondelete="CASCADE"), index=True
@@ -153,5 +164,17 @@ class AttemptEvent(Base):
     at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     ip_address: Mapped[str | None] = mapped_column(String(64))
+
+    # `at` is when the server heard of it. These say when and where it happened, as told
+    # by the browser: which load of the page, its place in the order, and milliseconds
+    # since the attempt started.
+    page_id: Mapped[str | None] = mapped_column(String(16))
+    seq: Mapped[int | None] = mapped_column(Integer)
+    client_ms: Mapped[int | None] = mapped_column(Integer)
+    exam_question_id: Mapped[int | None] = mapped_column(
+        ForeignKey("exam_questions.id", ondelete="SET NULL")
+    )
+    # No foreign key: the paper is frozen in `question_order`, statements can be edited.
+    statement_id: Mapped[int | None] = mapped_column(Integer)
 
     attempt: Mapped[Attempt] = relationship(back_populates="events")

@@ -33,6 +33,8 @@
 <div class="wrap page" id="exam-root"
      data-attempt-id="{{ attempt.id }}"
      data-remaining="{{ seconds_remaining }}"
+     data-elapsed-ms="{{ elapsed_ms }}"
+     data-detail="{{ '1' if keeps_detail else '0' }}"
      data-strings='{{ {
         "saving": t("survival.saving"),
         "saved": t("survival.saved"),
@@ -53,6 +55,7 @@
                data-index="{{ item.index }}"
                data-exam-question-id="{{ item.exam_question.id }}"
                data-question-type="{{ q.question_type }}"
+               data-seconds="{{ item.answer.seconds_spent }}"
                data-flagged="{{ '1' if item.answer.flagged_for_review else '0' }}">
 
         <header class="question-head">
@@ -136,9 +139,9 @@
         {% endif %}
 
         <footer class="exam-footer">
-          <button type="button" class="btn btn-outline" id="nav-prev">← {{ t('survival.previous') }}</button>
+          <button type="button" class="btn btn-outline" data-nav-prev>← {{ t('survival.previous') }}</button>
           <span class="spacer"></span>
-          <button type="button" class="btn btn-primary" id="nav-next">{{ t('survival.next') }} →</button>
+          <button type="button" class="btn btn-primary" data-nav-next>{{ t('survival.next') }} →</button>
         </footer>
       </article>
       {% endfor %}
@@ -167,6 +170,7 @@
 
       <form method="post" action="/survival/attempt/{{ attempt.id }}/submit" id="submit-form"
             style="margin-top:16px">
+        <input type="hidden" name="payload" value="">
         <button class="btn btn-success btn-block" type="button" onclick="document.getElementById('submit-btn').click()">
           {{ t('survival.submit') }}
         </button>
@@ -178,6 +182,18 @@
     </aside>
   </div>
 </div>
+
+{% if exam.policy('require_fullscreen') %}
+<div class="modal-backdrop" id="fullscreen-gate" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fullscreen-title">
+    <h2 id="fullscreen-title">{{ t('survival.fullscreen_title') }}</h2>
+    <p>{{ t('survival.fullscreen_body') }}</p>
+    <div class="modal-actions">
+      <button class="btn btn-primary" type="button">{{ t('survival.fullscreen_enter') }}</button>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 <div class="modal-backdrop" id="submit-modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="submit-modal-title">

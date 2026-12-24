@@ -16,11 +16,11 @@ International Biology Olympiad (IBO). Languages: Russian, Kyrgyz, English.
 | Module | In the app | State |
 | --- | --- | --- |
 | 1. Question generation | `/creative` "Creative mode" | Mature. Nearly all work since October went here |
-| 2. Exam taking | `/survival` "Survival mode", `/practice` | Working first version, core unchanged since 22 Sep |
+| 2. Exam taking | `/survival` "Survival mode", `/practice` | Working first version; measurement rebuilt on 24 Dec |
 | 3. Performance infographics | `/stats`, `/leaderboard`, `/u/<name>` | Working first version, core unchanged since 22 Sep |
 | 4. Anti-cheating | rules in the exam, `/admin/integrity` | Working first version, core unchanged since 22 Sep |
 
-"Unchanged" means the first commit already contained them. They are not empty: extend
+"Unchanged" means that the first commit already contained them. They are not empty: extend
 them, do not start again.
 
 ## 2. How it is built
@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (431 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (451 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -81,26 +81,35 @@ question are not recognised as duplicates; review error messages are in English 
   statements, allowed grades and schools, and enrolment.
 - IBO partial-credit curve for true/false blocks (`services/scoring.py`).
 - Practice sets are ordinary exams in `PRACTICE` mode, so they use the same engine.
-- Stored for each answer: `seconds_spent`, `revision_count`, `flagged_for_review`,
-  `answered_at`. Stored as events (`attempt_events`): start, resume, answer change, window
-  blur and focus, tab hidden, copy, paste, context menu, full screen exit, network drop,
-  submit; each with server time and IP address.
+- Stored for each answer: `seconds_spent` (total over all visits, only while the page is
+  visible), `revision_count`, `flagged_for_review`, `answered_at`.
+- **Event stream** (`services/telemetry.py`, table `attempt_events`): the player numbers its
+  events, times them from the start of the attempt, and sends them in batches to
+  `/survival/attempt/<id>/events` until they arrive. `(attempt_id, page_id, seq)` is unique,
+  so a repeat is harmless. `at` is when the server heard of an event, `client_ms` when it
+  happened. Events that were not sent travel with the submission.
+- Kinds: page opened, closed, hidden, visible; window blur and focus; question shown and
+  left; statement answered and cleared; text changed (length only); activity (counts of
+  pointer, touch, scroll and keys in each 15 s, never which keys); copy, paste (length
+  only); resize; full screen; network lost and back. The server adds start, resume, submit
+  and every change of an answer with before and after.
+- **Practice sets do not keep** the detailed kinds (`DETAIL_KINDS`), until the owner decides
+  question 1 in section 8.
+- `anticheat.departures()` turns the stream into (left, returned) pairs: one tab switch is
+  one departure, and a reload within 10 s is none.
+- Students see what is recorded before they start (`survival.recorded_notice`). **Change that
+  text whenever you record something new.**
 
-### Measurement errors to fix first
+### Measurement errors M1-M8: fixed on 24 Dec
 
-These were confirmed on 24 Dec by running or reading the code. Data collected before they
-are fixed must not be used to judge anyone.
+Total time instead of the longest visit (M1), changes only when an answer changed (M2), one
+departure counted once (M3), events with question and statement (M4), retried events with
+their own time (M5), return and activity signals (M6), working full screen (M7), screen and
+time zone (M8). Migration `b9d0e1f2a3c4`. **Attempts from before it have wrong times and
+departures: do not use them to judge anyone or to set limits.** They have no events with a
+`client_ms`.
 
-| # | Error | Where |
-| --- | --- | --- |
-| M1 | Time on a question is the **longest single visit**, not the total: two visits of 40 s and 50 s are stored as 50 s | `save_answer` takes `max()`; `exam.js` restarts its clock at each visit |
-| M2 | An "answer change" event is written whenever an answer is saved, also when the student only moves to another question | `save_answer`, `show()` |
-| M3 | Leaving the tab once counts as **two** focus losses (blur and tab hidden), so the limit of 5 is passed after three departures | `handle_event`, `exam.js` |
-| M4 | Events do not say which question was on screen, and answer events do not say which statement or what was chosen | `exam.js`, `save_answer` |
-| M5 | Events that fail to send are lost, unlike answers. Only server time is stored, so events that arrive late look as if they happened late | `sendEvent` |
-| M6 | There is no "came back" event for a hidden tab and no activity signal, so time away and idle time cannot be computed | `exam.js` |
-| M7 | The "require full screen" setting has no effect: the player never enters full screen | `exam.js` |
-| M8 | Screen size and time zone columns are always empty: the browser never sends them | `start` in `survival.py` |
+Not done yet: a load test (it needs the number of students, question 8).
 
 ### GOAL
 
@@ -110,29 +119,12 @@ how often a student goes back and forth on an attempted question; time between t
 statements of a true/false block; how often the page is left; how activity and idleness are
 spread over the exam. More metrics are welcome.
 
-### PROPOSAL: telemetry, second version
+### PROPOSAL: from events to metrics
 
-One ordered stream for each attempt, written by the browser and sent in batches through the
-same retry queue as answers.
-
-```
-exam_events: attempt_id, seq, kind, exam_question_id?, statement_id?, value?,
-             client_ms (monotonic, since start), client_at, server_at, payload
-unique (attempt_id, seq)          -- a repeated batch is harmless, a gap is visible
-```
-
-Kinds: `question_shown`, `question_left`, `statement_answered`, `statement_cleared`,
-`text_changed` (length only), `page_hidden`, `page_visible`, `window_blur`, `window_focus`,
-`activity` (one row for every 15 s that had input: counts of pointer, touch, scroll and key
-events, never which keys), `copy`, `paste` (length only), `resize`, `offline`, `online`,
-`photo_taken`, `photo_failed`, `submit`.
-
-- Use `performance.now()` for intervals and the server's clock for anything that decides a
-  result. The browser can lie: treat the stream as evidence, never as truth.
 - Compute metrics from the stream after submission, into `attempt_metrics` and
   `answer_metrics` with a `metrics_version`, so that formulas can change and be run again.
-- Expect 1,000 to 3,000 events for each sitting. Do not run rules on every event, as
-  `handle_event` does now.
+- The browser can lie: treat the stream as evidence, never as truth.
+- Expect 1,000 to 3,000 events for each sitting; 20,000 is the limit.
 
 ### PROPOSAL: metrics
 
@@ -179,7 +171,7 @@ easiest way to use an LLM. Timing and photographs only make it harder and leave 
 | A3 | Similarity is computed at submission, only against those who submitted earlier. It should run once, after the exam closes |
 | A4 | Adding severities counts related signals twice (leaving the page and time away are one behaviour) |
 | A5 | One admin decides alone. No committee, no second opinion, no appeal |
-| A6 | Pace rules use the time that M1 gets wrong |
+| A6 | The pace rule uses the total time on a question since M1 was fixed; its limit of 4 s was never checked |
 
 ### GOAL
 
@@ -256,7 +248,7 @@ and each opening is logged.
 | S5 | Practice and exams are mixed in topic accuracy, and so is everyone's baseline |
 | S6 | Exam statistics are computed again each time someone opens a result. This will be slow with many students |
 | S7 | Public profiles show a student's accuracy by topic to anyone, without signing in |
-| S8 | Time figures depend on M1 |
+| S8 | Average times mix figures from before and after the M1 fix |
 
 ### GOAL
 
@@ -280,9 +272,9 @@ weak and what to improve; and how they progress.
 | Phase | Contents | Needs |
 | --- | --- | --- |
 | 0. Agree | The decisions in section 8; legal advice started | Owner |
-| 1. Measure correctly | M1-M8, event stream, notice to students, load test | - |
+| 1. Measure correctly | **Done 24 Dec** except the load test | Question 8 |
 | 2. Metrics | `attempt_metrics`, `answer_metrics`, a page to view one sitting as a timeline; silent run on real exams | 1 |
-| 3. Standing and progress | Regions, "Where I stand", advice, S1-S8 | Regions; can run beside 1 and 2 |
+| 3. Standing and progress | Regions, "Where I stand", advice, S1-S7 | Regions; can run beside 1 and 2 |
 | 4. Committee | Role, cases, two opinions, appeal, audit | 0 |
 | 5. Photographs | Consent, capture, private storage, deletion | 0, 4 |
 | 6. Flags from statistics | Comparison within the exam, families of signals, new similarity index, limits set on supervised exams | 2, 4 and data from real exams |

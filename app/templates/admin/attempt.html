@@ -38,7 +38,9 @@
         <tr><td>ip</td><td class="mono">{{ attempt.ip_address }}</td></tr>
         <tr><td>seen ips</td><td class="mono text-small">{{ (attempt.seen_ips or []) | join(', ') }}</td></tr>
         <tr><td>device</td><td class="mono text-small">{{ attempt.device_fingerprint or '—' }}</td></tr>
-        <tr><td>focus losses</td><td>{{ attempt.focus_losses }}</td></tr>
+        <tr><td>left the page</td><td>{{ attempt.focus_losses }} ({{ away_seconds }} s away)</td></tr>
+        <tr><td>screen</td><td class="mono text-small">{{ attempt.screen or '—' }}</td></tr>
+        <tr><td>UTC offset, min</td><td class="mono text-small">{{ -attempt.timezone_offset if attempt.timezone_offset is not none else '—' }}</td></tr>
         <tr><td>user agent</td><td class="text-small mono">{{ attempt.user_agent or '—' }}</td></tr>
       </tbody></table>
     </div>
@@ -102,9 +104,11 @@
       <div class="card-head"><h3 style="font-size:16px;margin:0">telemetry</h3></div>
       <div class="table-wrap" style="max-height:380px;overflow-y:auto">
         <table class="data"><tbody>
-        {% for event in events %}
-          <tr><td class="mono text-small">{{ event.at | localtime('%H:%M:%S') }}</td>
-            <td class="text-small">{{ event.kind }}</td>
+        {% for row in events %}
+          {% set event = row.event %}
+          <tr><td class="mono text-small">{{ row.time }}</td>
+            <td class="text-small">{{ event.kind }}{% if row.question %} · Q{{ row.question }}{{ row.statement }}{% endif %}</td>
+            <td class="mono text-small text-muted" style="overflow-wrap:anywhere">{{ row.details }}</td>
             <td class="mono text-small text-muted">{{ event.ip_address }}</td></tr>
         {% endfor %}
         </tbody></table>

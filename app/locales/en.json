@@ -621,5 +621,9 @@
   "sketch.undo": "Undo",
   "sketch.redo": "Redo",
   "sketch.clear": "Clear all",
-  "creative.image.error_sketch": "The drawing could not be read. Try again."
+  "creative.image.error_sketch": "The drawing could not be read. Try again.",
+  "survival.recorded_notice": "To keep exams fair, we record your network address, device and browser, the time you spend on each question, your answers and changes to them, when you leave this page, and that you copied or pasted. We do not record your screen, camera, sound or the keys you press.",
+  "survival.fullscreen_title": "This exam is taken in full screen",
+  "survival.fullscreen_body": "Press the button to continue. The clock is running. Leaving full screen is recorded.",
+  "survival.fullscreen_enter": "Continue in full screen"
 }

@@ -1,9 +1,10 @@
 """Survival mode: sitting exams, autosaving, submitting, results and standings."""
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 
@@ -15,7 +16,7 @@ from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus
 from app.models.exam import Exam
 from app.models.security import CheatFlag
 from app.responses import redirect
-from app.services import anticheat, exam_engine, stats
+from app.services import anticheat, exam_engine, stats, telemetry
 from app.services.auth import require_user
 from app.services.exam_engine import ExamEngineError
 from app.templating import PageContext, get_context, templates
@@ -40,6 +41,12 @@ def _get_attempt(ctx: PageContext, attempt_id: int) -> Attempt:
     ):
         raise HTTPException(status_code=403, detail="common.forbidden")
     return attempt
+
+
+def _own_attempt(ctx: PageContext, attempt: Attempt) -> None:
+    """An admin may open someone's sitting, but must not add to its record."""
+    if ctx.user is None or ctx.user.id != attempt.user_id:
+        raise HTTPException(status_code=403, detail="common.forbidden")
 
 
 # --------------------------------------------------------------------------- #
@@ -167,7 +174,7 @@ def player(attempt_id: int, ctx: PageContext = Depends(get_context)):
             }
         )
 
-    return templates.page(
+    response = templates.page(
         ctx,
         "survival/player.html",
         nav="",
@@ -177,7 +184,12 @@ def player(attempt_id: int, ctx: PageContext = Depends(get_context)):
         questions=questions,
         progress=exam_engine.attempt_progress(attempt),
         seconds_remaining=attempt.seconds_remaining(utcnow()),
+        elapsed_ms=telemetry.elapsed_ms(attempt),
+        keeps_detail=telemetry.keeps_detail(attempt),
     )
+    # An old copy from the browser's cache would show, and could save, old answers.
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.post("/attempt/{attempt_id}/answer")
@@ -188,6 +200,7 @@ def autosave(
 ):
     """Autosave one answer. Returns the refreshed progress counters."""
     attempt = _get_attempt(ctx, attempt_id)
+    _own_attempt(ctx, attempt)
     try:
         exam_engine.save_answer(
             ctx.db,
@@ -214,21 +227,41 @@ def autosave(
 
 
 @router.post("/attempt/{attempt_id}/event")
-def telemetry(
+def single_event(
     attempt_id: int,
     ctx: PageContext = Depends(get_context),
     payload: dict = Body(...),
 ):
-    """Proctoring signals from the player."""
+    """One signal, without a time or a place in the order.
+
+    Players loaded before the event stream existed still use this address.
+    """
     attempt = _get_attempt(ctx, attempt_id)
+    _own_attempt(ctx, attempt)
     if attempt.status is not AttemptStatus.IN_PROGRESS:
         return {"ok": False}
     try:
         kind = EventKind(payload.get("kind"))
     except ValueError:
         raise HTTPException(status_code=400, detail="unknown_event")
-    anticheat.handle_event(ctx.db, attempt, kind, payload.get("data") or {}, ctx.ip)
+    if kind not in telemetry.CLIENT_KINDS:
+        raise HTTPException(status_code=400, detail="unknown_event")
+    details = telemetry.clean_details(payload.get("data"))
+    anticheat.handle_event(ctx.db, attempt, kind, details, ctx.ip)
     return {"ok": True}
+
+
+@router.post("/attempt/{attempt_id}/events")
+def event_batch(
+    attempt_id: int,
+    ctx: PageContext = Depends(get_context),
+    payload: dict = Body(...),
+):
+    """A batch of the player's event stream. Sending one twice is harmless."""
+    attempt = _get_attempt(ctx, attempt_id)
+    _own_attempt(ctx, attempt)
+    stored = telemetry.record_batch(ctx.db, attempt, payload.get("events"), ctx.ip)
+    return {"ok": True, "stored": stored, "elapsed_ms": telemetry.elapsed_ms(attempt)}
 
 
 @router.get("/attempt/{attempt_id}/state")
@@ -243,6 +276,7 @@ def state(attempt_id: int, ctx: PageContext = Depends(get_context)):
     return {
         "status": attempt.status,
         "seconds_remaining": attempt.seconds_remaining(utcnow()),
+        "elapsed_ms": telemetry.elapsed_ms(attempt),
         "progress": exam_engine.attempt_progress(attempt),
         "answers": {
             str(a.exam_question_id): {"response": a.response, "flagged": a.flagged_for_review}
@@ -252,10 +286,42 @@ def state(attempt_id: int, ctx: PageContext = Depends(get_context)):
 
 
 @router.post("/attempt/{attempt_id}/submit")
-def submit(attempt_id: int, ctx: PageContext = Depends(get_context)):
+def submit(
+    attempt_id: int, ctx: PageContext = Depends(get_context), payload: str = Form(default="")
+):
+    """Finish the sitting. The form also carries whatever the player had not sent yet."""
     attempt = _get_attempt(ctx, attempt_id)
+    _own_attempt(ctx, attempt)
+    if payload:
+        _save_unsent(ctx, attempt, payload)
     exam_engine.submit_attempt(ctx.db, attempt, auto=False, ip=ctx.ip)
     return redirect(ctx, f"/survival/attempt/{attempt.id}/result")
+
+
+def _save_unsent(ctx: PageContext, attempt: Attempt, payload: str) -> None:
+    try:
+        unsent = json.loads(payload)
+    except ValueError:
+        return
+    if not isinstance(unsent, dict):
+        return
+    answers = unsent.get("answers")
+    for item in (answers if isinstance(answers, list) else [])[: len(attempt.answers)]:
+        if not isinstance(item, dict) or not isinstance(item.get("response"), dict):
+            continue
+        try:
+            exam_engine.save_answer(
+                ctx.db,
+                attempt,
+                exam_question_id=int(item.get("exam_question_id")),
+                response=item["response"],
+                seconds_spent=item.get("seconds_spent"),
+                flagged=item.get("flagged"),
+                ip=ctx.ip,
+            )
+        except (ExamEngineError, TypeError, ValueError, OverflowError):
+            continue  # too late, or not a question on this paper
+    telemetry.record_batch(ctx.db, attempt, unsent.get("events"), ctx.ip)
 
 
 # --------------------------------------------------------------------------- #
