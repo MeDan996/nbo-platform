@@ -520,3 +520,17 @@ def test_a_malformed_cidr_is_rejected(client, db):
               "cidrs": "not-a-network", "max_from_ip": "40", "is_verified": ""},
     )
     assert response.status_code == 400
+
+
+def test_the_header_is_not_tied_to_a_screen_width(client):
+    """Whether its items fit depends on the language and the person, so the page
+    measures it. A width in the stylesheet would hide items in some language."""
+    from pathlib import Path
+
+    page = client.get("/").text
+    assert "is-tight" in page and "is-compact" in page
+    css = Path("app/static/css/app.css").read_text(encoding="utf-8")
+    assert ".is-compact .nav-toggle {" in css
+    for block in css.split("@media")[1:]:
+        width, _, body = block.partition("{")
+        assert "max-width" not in width or ".nav-toggle" not in body.split("\n}")[0]

@@ -161,7 +161,7 @@ code { font-family: var(--mono); font-size: .92em; background: var(--bg-3);
 .nav { display: flex; align-items: center; gap: 2px; }
 .nav a {
   padding: 8px 12px; border-radius: var(--radius);
-  color: var(--ink-2); font-weight: 600; font-size: 15px;
+  color: var(--ink-2); font-weight: 600; font-size: 15px; white-space: nowrap;
 }
 .nav a:hover { background: var(--bg-2); text-decoration: none; color: var(--blue); }
 .nav a.active { color: var(--blue); background: var(--blue-light); }
@@ -170,52 +170,55 @@ code { font-family: var(--mono); font-size: .92em; background: var(--bg-3);
 .header-menu { display: contents; }
 .nav-toggle { display: none; }
 
-@media (max-width: 860px) {
-  .nav a { padding: 8px 9px; font-size: 14px; }
-  .brand span { display: none; }
-}
+/* A little too long for one row: closer together, and up to the window's edges. */
+.site-header.is-tight .wrap { max-width: none; gap: 5px; }
+.is-tight .brand { margin-right: 4px; }
+.is-tight .nav { gap: 0; }
+.is-tight .nav a { padding: 8px 7px; font-size: 14px; }
+.is-tight .header-menu .btn { padding-left: 8px; padding-right: 8px; }
 
-/* Phones: brand + a toggle in the bar; everything else drops down below it. */
-@media (max-width: 720px) {
-  .site-header { height: auto; min-height: var(--header-h); display: block; }
-  .site-header .wrap { flex-wrap: wrap; min-height: var(--header-h); }
-  .brand span { display: inline; }
-  .nav-toggle {
-    display: inline-flex; align-items: center; justify-content: center;
-    margin-left: auto; width: 44px; height: 44px;
-    border: 1px solid var(--line); border-radius: var(--radius);
-    background: var(--bg); cursor: pointer;
-  }
-  .nav-toggle:hover { background: var(--bg-2); }
-  .nav-toggle-bars,
-  .nav-toggle-bars::before,
-  .nav-toggle-bars::after {
-    display: block; width: 20px; height: 2px; border-radius: 2px;
-    background: var(--ink); transition: transform .2s, background .2s;
-  }
-  .nav-toggle-bars { position: relative; }
-  .nav-toggle-bars::before, .nav-toggle-bars::after { content: ""; position: absolute; left: 0; }
-  .nav-toggle-bars::before { top: -6px; }
-  .nav-toggle-bars::after { top: 6px; }
-  .menu-open .nav-toggle-bars { background: transparent; }
-  .menu-open .nav-toggle-bars::before { top: 0; transform: rotate(45deg); }
-  .menu-open .nav-toggle-bars::after { top: 0; transform: rotate(-45deg); }
-
-  .header-menu {
-    display: none; flex-direction: column; align-items: stretch; gap: 10px;
-    flex: 0 0 100%; padding: 4px 0 14px;
-    max-height: calc(100vh - var(--header-h)); overflow-y: auto;
-  }
-  .menu-open .header-menu { display: flex; }
-  .header-menu .spacer { display: none; }
-  .header-menu .nav { flex-direction: column; align-items: stretch; gap: 2px; }
-  .header-menu .nav a { padding: 12px 12px; font-size: 16px; }
-  .header-menu > form.row,
-  .header-menu > a.row { justify-content: space-between; padding: 0 4px; }
-  .header-menu > form.row select { flex: 1; }
-  .header-menu .inline-form .btn,
-  .header-menu > .btn { width: 100%; }
+/* When the items still do not fit in one row, which depends on the language and on who is
+   signed in, the script in base.html adds .is-compact: brand + a toggle in the bar,
+   everything else drops down below it. */
+.site-header.is-compact { height: auto; min-height: var(--header-h); display: block; }
+.site-header.is-compact .wrap { flex-wrap: wrap; min-height: var(--header-h); }
+.is-compact .brand span { display: inline; }
+.is-compact .nav-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-left: auto; width: 44px; height: 44px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--bg); cursor: pointer;
 }
+.is-compact .nav-toggle:hover { background: var(--bg-2); }
+.is-compact .nav-toggle-bars,
+.is-compact .nav-toggle-bars::before,
+.is-compact .nav-toggle-bars::after {
+  display: block; width: 20px; height: 2px; border-radius: 2px;
+  background: var(--ink); transition: transform .2s, background .2s;
+}
+.is-compact .nav-toggle-bars { position: relative; }
+.is-compact .nav-toggle-bars::before,
+.is-compact .nav-toggle-bars::after { content: ""; position: absolute; left: 0; }
+.is-compact .nav-toggle-bars::before { top: -6px; }
+.is-compact .nav-toggle-bars::after { top: 6px; }
+.is-compact.menu-open .nav-toggle-bars { background: transparent; }
+.is-compact.menu-open .nav-toggle-bars::before { top: 0; transform: rotate(45deg); }
+.is-compact.menu-open .nav-toggle-bars::after { top: 0; transform: rotate(-45deg); }
+
+.is-compact .header-menu {
+  display: none; flex-direction: column; align-items: stretch; gap: 10px;
+  flex: 0 0 100%; padding: 4px 0 14px;
+  max-height: calc(100vh - var(--header-h)); overflow-y: auto;
+}
+.is-compact.menu-open .header-menu { display: flex; }
+.is-compact .header-menu .spacer { display: none; }
+.is-compact .header-menu .nav { flex-direction: column; align-items: stretch; gap: 2px; }
+.is-compact .header-menu .nav a { padding: 12px 12px; font-size: 16px; }
+.is-compact .header-menu > form.row,
+.is-compact .header-menu > a.row { justify-content: space-between; padding: 0 4px; }
+.is-compact .header-menu > form.row select { flex: 1; }
+.is-compact .header-menu .inline-form .btn,
+.is-compact .header-menu > .btn { width: 100%; }
 
 /* ---------- Buttons ----------------------------------------------------- */
 .btn {
@@ -256,7 +259,7 @@ code { font-family: var(--mono); font-size: .92em; background: var(--bg-3);
 .card-hover { transition: box-shadow .15s ease, transform .15s ease; }
 .card-hover:hover { box-shadow: var(--shadow); transform: translateY(-2px); }
 .card-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
   padding: 16px 20px; border-bottom: 1px solid var(--line);
 }
 .card-head h2, .card-head h3 { margin: 0; }

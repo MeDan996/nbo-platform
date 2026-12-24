@@ -92,6 +92,24 @@
       var open = header.classList.toggle('menu-open');
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
+
+    // One row if everything fits, then a tighter row, else the menu button. Measured, because the width
+    // depends on the language and on which items this person has.
+    var row = header.querySelector('.wrap'), width = 0;
+    function fit() {
+      function full() { return row.scrollWidth > row.clientWidth; }
+      header.classList.remove('is-compact', 'is-tight');
+      if (full()) header.classList.add('is-tight');
+      var compact = full();
+      if (compact) header.classList.replace('is-tight', 'is-compact');
+      if (!compact && header.classList.contains('menu-open')) btn.click();
+    }
+    fit();
+    window.addEventListener('resize', function () {
+      if (window.innerWidth !== width) { width = window.innerWidth; fit(); }
+    });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    window.addEventListener('load', fit);
   })();
 </script>
 {% endblock %}
