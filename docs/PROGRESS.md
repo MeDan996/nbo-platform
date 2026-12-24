@@ -4,19 +4,15 @@ Written 29 Nov 2026 to keep the state of the project after a long working sessio
 For how releases work, see [ENVIRONMENTS.md](ENVIRONMENTS.md); for how the archive is
 organised, see [ARCHIVE_SECTIONS.md](ARCHIVE_SECTIONS.md).
 
-## Start here (updated 13 Dec 2026)
+## Start here (updated 24 Dec 2026)
 
 This section is current. The sections below it date from 29 Nov, and their commit,
 issue, test and migration figures are out of date.
 
 **State**
 
-- Production (`master`, `96a342f`, promoted 13 Dec) has the fixes for issues 36-39,
-  42 (translate button), 43 (formatting toolbar and instructions) and 44 (editing a
-  figure's picture, with every kept picture listed for going back), a question can be
-  sent for review again (which takes an approved one out of practice until it is
-  approved), and Issues has a "What's new" page dated by `issues.resolved_at`.
-  `dev` is ahead of `master` only by notes.
+- Production (`master`, `b11ac9a`, promoted 24 Dec) has everything built so far, and the
+  Issues panel has no open issues. `dev` is ahead of `master` only by notes.
 - Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
   owner chose Azure OpenAI over Claude on 13 Dec.
@@ -42,12 +38,11 @@ issue, test and migration figures are out of date.
   confirmed yet that it works in production. The archive tables keep their `ibo_` names.
 - Issue 45 (choose the image model) is in production since 24 Dec (`ff959b3`). More models
   are added with `AZURE_IMAGE_2_*`, see [ENVIRONMENTS.md](ENVIRONMENTS.md).
-- Issue 47 (a drawing to guide the image model) is on `dev`. The pad is
+- Issue 47 (a drawing to guide the image model) is in production since 24 Dec. The pad is
   `static/js/sketch.js`. The drawing goes to the model as a second image, which every GPT
   image model takes; what it means is explained in `figure_edit.build_sketch_prompt`. If
   marks are left in the results, try the API's `markup` field: it is made for drawings
   over a picture, but documented for GPT Image 2.5 only and not checked on Azure.
-- No open issues in the panel besides 47.
 - 430 tests pass, 2 are skipped. One migration head: `f7b8c9d0e1a2`.
 
 **Working on the next issues**
@@ -63,6 +58,11 @@ issue, test and migration figures are out of date.
 5. Push to `dev`, check that the tests and the dev site pass, and let the owner try it.
 6. Only when the owner says "promote": pull request from `dev` to `master`, merge,
    check production, then fast-forward `dev` to `master`.
+
+**To confirm in production**
+
+- Translation and imports with the real text model (`AZURE_OPENAI_*`).
+- The second image model: it needs `AZURE_IMAGE_2_*` in the production environment too.
 
 **Known follow-ups, not yet in the Issues panel**
 
