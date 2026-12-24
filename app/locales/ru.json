@@ -577,7 +577,7 @@
   "import.tick_all": "Отметить все",
   "import.tick": "Отметить задание",
   "import.tick_clean": "Отметить только без предупреждений",
-  "import.cannot_tick": "Сначала откройте и исправьте это задание",
+  "import.cannot_tick": "В таком виде одобрить нельзя. Откройте и исправьте или отклоните",
   "import.approve_ticked": "Одобрить отмеченные",
   "import.bulk_count": "Отмечено: {count}",
   "import.bulk_confirm": "Одобрить задания ({count}), не открывая их?",
@@ -585,5 +585,14 @@
   "import.bulk_working": "Одобрение: {done} из {total}. Не закрывайте страницу.",
   "import.bulk_failed": "Что-то пошло не так. Уже одобренные задания сохранены; обновите страницу и продолжите.",
   "import.bulk_done": "Одобрено: {count}.",
-  "import.bulk_skipped": "Не одобрено из-за проблем: {count}. См. красные отметки."
+  "import.bulk_skipped": "Не одобрено из-за проблем: {count}. См. красные отметки.",
+  "import.tick_similar": "Отметить повторы",
+  "import.reject_ticked": "Отклонить отмеченные",
+  "import.bulk_confirm_reject": "Отклонить задания ({count})? Отклонённое задание можно рассмотреть снова.",
+  "import.bulk_similar": "Из них похожи на уже имеющиеся: {count}.",
+  "import.bulk_blocked": "Из них с серьёзной проблемой, останутся без изменений: {count}.",
+  "import.bulk_rejected": "Отклонено: {count}.",
+  "import.warning.similar": "Похоже на повтор",
+  "import.looks_like": "Почти та же формулировка, что и:",
+  "import.same_import": "в этом импорте"
 }

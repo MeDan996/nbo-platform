@@ -643,8 +643,8 @@ def test_a_stage_does_not_end_while_its_tasks_wait(db, people):
 # --------------------------------------------------------------------------- #
 # Approving many at once
 # --------------------------------------------------------------------------- #
-def tick(client, job, rows, **headers):
-    return client.post(f"/creative/imports/{job.id}/approve", data={"question": [r.id for r in rows]},
+def tick(client, job, rows, extra=(), **headers):
+    return client.post(f"/creative/imports/{job.id}/decide", data={"question": [r.id for r in rows], **dict(extra)},
                        headers=headers, follow_redirects=False)
 
 
@@ -664,7 +664,7 @@ def test_ticked_questions_are_approved_together(client, db, people, ready):
 
     # The last one: its suggested answer stays a suggestion, and the job is done.
     result = tick(client, ready, [one, three], Accept="application/json").json()
-    assert result == {"approved": 1, "skipped": 0}  # the first is not approved twice
+    assert result == {"done": 1, "skipped": 0}  # the first is not approved twice
     db.expire_all()
     assert ready.status is ImportStatus.DONE and db.query(IboQuestion).count() == 3
     assert [a.status for a in db.scalars(select(IboAnswer).order_by(IboAnswer.id))] == ["official", "official", "suggested"]
@@ -679,8 +679,8 @@ def test_questions_with_a_problem_are_left_out(client, db, people, ready):
     sign_in(client, people["rev"])
     page = client.get(f"/creative/imports/{ready.id}").text
     box = re.search(rf'<input type="checkbox" name="question" value="{row.id}"[^>]*>', page, re.S).group(0)
-    assert "disabled" in box and page.count("disabled") == 1
-    assert tick(client, ready, ready.questions, Accept="application/json").json() == {"approved": 2, "skipped": 1}
+    assert "data-blocked" in box and len(re.findall(r'name="question"[^>]*data-blocked', page)) == 1
+    assert tick(client, ready, ready.questions, Accept="application/json").json() == {"done": 2, "skipped": 1}
     db.expire_all()
     assert row.status is ImportQuestionStatus.WAITING and ready.status is ImportStatus.IN_REVIEW
 
@@ -693,7 +693,7 @@ def test_the_same_source_twice_is_approved_once(client, db, people, ready):
     ready.is_collection, ready.status = True, ImportStatus.IN_REVIEW
     db.commit()
     sign_in(client, people["rev"])
-    assert tick(client, ready, ready.questions[:2], Accept="application/json").json() == {"approved": 1, "skipped": 1}
+    assert tick(client, ready, ready.questions[:2], Accept="application/json").json() == {"done": 1, "skipped": 1}
     db.expire_all()
     assert "in_archive" in [w["code"] for w in ready.questions[1].warnings]
 

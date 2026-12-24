@@ -31,6 +31,7 @@ from app.services.imports.documents import as_png
 from app.services.imports.extract import ITEM_TYPES
 from app.services.imports.pictures import figure_png
 from app.services.imports.publish import find_in_archive, paper_of, publish
+from app.services.imports.similar import mark_similar
 from app.templating import PageContext, get_context, templates
 
 router = APIRouter(prefix="/creative/imports", tags=["imports"])
@@ -314,6 +315,7 @@ def send_for_review(job_id: int, ctx: PageContext = Depends(get_context)):
     _expect(job, ImportStatus.READY)
     if not job.questions:
         raise HTTPException(status_code=400, detail="import.error.nothing_found")
+    mark_similar(ctx.db, job)  # the archive may have grown since the files were read
     job.status = ImportStatus.IN_REVIEW
     _audit(ctx, "import_sent_for_review", job.id)
     return redirect(ctx, f"/creative/imports/{job.id}")
@@ -453,9 +455,7 @@ def save_question(
         if not _approve(ctx, job, row):
             return redirect(ctx, here + "?blocked=1")
     else:
-        row.status = ImportQuestionStatus.REJECTED
-        row.reviewer_id = ctx.user.id
-        _audit(ctx, "import_question_rejected", job.id, question=row.id, label=row.data["label"])
+        _reject(ctx, job, row)
 
     waiting = [q for q in job.questions if q.status is ImportQuestionStatus.WAITING]
     if not waiting:
@@ -481,13 +481,19 @@ def _approve(ctx: PageContext, job: ImportJob, row: ImportQuestion) -> bool:
     return True
 
 
-@router.post("/{job_id}/approve")
-def approve_ticked(
+def _reject(ctx: PageContext, job: ImportJob, row: ImportQuestion) -> None:
+    row.status = ImportQuestionStatus.REJECTED
+    row.reviewer_id = ctx.user.id
+    _audit(ctx, "import_question_rejected", job.id, question=row.id, label=row.data["label"])
+
+
+@router.post("/{job_id}/decide")
+def decide_ticked(
     job_id: int, request: Request, form: FormData = Depends(_form), ctx: PageContext = Depends(get_context)
 ):
-    """Approve the ticked questions as they are.
+    """Approve the ticked questions as they are, or reject them.
 
-    An answer suggested by the AI stays a suggestion: confirming one means looking
+    A question with a serious problem is not approved, only counted. An answer suggested by the AI stays a suggestion: confirming one means looking
     at it. The page sends the ticks a few at a time (import-select.js) and wants
     JSON; without scripts they come all at once.
     """
@@ -495,14 +501,17 @@ def approve_ticked(
     _require(_decides(ctx, job))
     ticked = {int(q) for q in form.getlist("question") if str(q).isdigit()}
     rows = [q for q in job.questions if q.id in ticked and q.status is ImportQuestionStatus.WAITING]
-    approved = sum(_approve(ctx, job, row) for row in rows)
+    reject = form.get("action") == "reject"
+    for row in rows if reject else ():
+        _reject(ctx, job, row)
+    done = len(rows) if reject else sum(_approve(ctx, job, row) for row in rows)
     if job.questions and not any(q.status is ImportQuestionStatus.WAITING for q in job.questions):
         job.status = ImportStatus.DONE
-    skipped = len(rows) - approved
+    skipped, word = len(rows) - done, "rejected" if reject else "approved"
     if "application/json" in request.headers.get("accept", ""):
         ctx.db.commit()
-        return JSONResponse({"approved": approved, "skipped": skipped})
-    return redirect(ctx, f"/creative/imports/{job.id}?approved={approved}&skipped={skipped}")
+        return JSONResponse({"done": done, "skipped": skipped})
+    return redirect(ctx, f"/creative/imports/{job.id}?{word}={done}&skipped={skipped}")
 
 
 def _refresh_checks(job: ImportJob) -> None:

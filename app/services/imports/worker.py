@@ -26,6 +26,7 @@ from app.services import llm
 from app.services.imports import assemble, extract, readers
 from app.services.imports.pictures import figure_png
 from app.services.imports.publish import find_in_archive
+from app.services.imports.similar import mark_similar
 
 log = logging.getLogger("nbo")
 
@@ -301,6 +302,8 @@ def collect(db: Session, job: ImportJob) -> None:
         db.add(row)
         rows.append(row)
     db.flush()
+    db.expire(job, ["questions"])
+    mark_similar(db, job)
 
     unanswered = [r.id for r in rows if any(not i["answer"] for i in r.data["items"])]
     for n in range(0, len(unanswered), SUGGEST_AT_ONCE):

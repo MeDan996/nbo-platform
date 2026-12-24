@@ -19,6 +19,9 @@
   </div>
   {% if error %}<div class="flash flash-error" role="alert">{{ t(error) }}</div>{% endif %}
 
+  {% if request.query_params.get('rejected') %}
+    <div class="flash flash-success" role="status">{{ t('import.bulk_rejected', count=request.query_params.get('rejected')) }}</div>
+  {% endif %}
   {% if request.query_params.get('approved') %}
     <div class="flash flash-success" role="status">{{ t('import.bulk_done', count=request.query_params.get('approved')) }}
       {% if request.query_params.get('skipped', '0') != '0' %}{{ t('import.bulk_skipped', count=request.query_params.get('skipped')) }}{% endif %}</div>
@@ -152,8 +155,11 @@
     </div>
     {% set ticking = decides and waiting %}
     {% if ticking %}
-    <form method="post" action="/creative/imports/{{ job.id }}/approve" data-select
+    <form method="post" action="/creative/imports/{{ job.id }}/decide" data-select
           data-confirm="{{ t('import.bulk_confirm', count='{count}') }}"
+          data-confirm-reject="{{ t('import.bulk_confirm_reject', count='{count}') }}"
+          data-similar="{{ t('import.bulk_similar', count='{count}') }}"
+          data-blocked="{{ t('import.bulk_blocked', count='{count}') }}"
           data-suggested="{{ t('import.bulk_suggested', count='{count}') }}"
           data-working="{{ t('import.bulk_working', done='{done}', total='{total}') }}"
           data-failed="{{ t('import.bulk_failed') }}">
@@ -161,8 +167,11 @@
         <label class="checkbox" data-tick-all-label hidden><input type="checkbox" data-tick-all> <b>{{ t('import.tick_all') }}</b></label>
         <span data-count aria-live="polite" data-text="{{ t('import.bulk_count', count='{count}') }}"></span>
         <button class="btn btn-sm btn-outline" type="button" data-tick-clean hidden>{{ t('import.tick_clean') }}</button>
+        <button class="btn btn-sm btn-outline" type="button" data-tick-similar hidden>{{ t('import.tick_similar') }}</button>
         <span class="spacer"></span>
-        <button class="btn btn-success" type="submit">{{ t('import.approve_ticked') }}</button>
+        {# First, so that it is what the Enter key does; shown last. #}
+        <button class="btn btn-success" style="order:1" type="submit" name="action" value="approve">{{ t('import.approve_ticked') }}</button>
+        <button class="btn btn-danger" type="submit" name="action" value="reject">{{ t('import.reject_ticked') }}</button>
       </div>
     {% endif %}
     <div class="card card-flush imp-list"><div class="table-wrap"><table class="data">
@@ -171,8 +180,10 @@
         <tr>
           {% if ticking %}<td>{% if row.status.value == 'waiting' %}
             {% set stop = blocked(row) %}
-            <input type="checkbox" name="question" value="{{ row.id }}" {{ 'disabled' if stop }}
-                   {{ 'data-clean' if not row.warnings }} {{ 'data-suggested' if row.warnings | selectattr('code', 'equalto', 'suggested') | list }}
+            {% set codes = row.warnings | map(attribute='code') | list %}
+            <input type="checkbox" name="question" value="{{ row.id }}" {{ 'data-blocked' if stop }}
+                   {{ 'data-similar' if 'similar' in codes or 'in_archive' in codes }}
+                   {{ 'data-clean' if not row.warnings }} {{ 'data-suggested' if 'suggested' in codes }}
                    {% if stop %}title="{{ t('import.cannot_tick') }}"{% endif %} aria-label="{{ t('import.tick') }} {{ row.data.label }}">{% endif %}</td>{% endif %}
           <td class="nowrap"><a href="/creative/imports/{{ job.id }}/questions/{{ row.id }}" style="font-weight:600">{{ row.data.label or '?' }}</a></td>
           <td><a href="/creative/imports/{{ job.id }}/questions/{{ row.id }}" style="color:inherit">{{ excerpt(row.data) }}</a>
