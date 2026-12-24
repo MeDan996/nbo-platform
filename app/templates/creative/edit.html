@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, question_figures %}
+{% from "_macros.html" import status_badge, practice_badge, question_figures %}
 {% block title %}{{ question.title(locale) }}{% endblock %}
 
 {% block head %}
@@ -72,7 +72,7 @@
     <div>
       <h1 style="margin-bottom:4px">{{ question.title(locale) }}</h1>
       <div class="row row-wrap" style="gap:6px">
-        {{ status_badge(question.status, t) }}
+        {{ status_badge(question.status, t) }} {{ practice_badge(question, t) }}
         {% if question.is_official_ibo %}<span class="badge badge-purple">IBO</span>{% endif %}
         {% if question.archive_question_id %}
           <a class="badge badge-purple" href="/creative/archive/{{ question.archive_question_id }}">
@@ -85,10 +85,22 @@
         <span class="badge badge-outline mono">#{{ question.id }}</span>
       </div>
     </div>
+    {% if can_review and (question.status == 'approved' or question.open_for_practice) %}
+    <form method="post" action="/creative/questions/{{ question.id }}/practice">
+      {% if question.open_for_practice %}
+      <button class="btn btn-sm btn-outline" name="action" value="close">{{ t('practice.do_close') }}</button>
+      {% else %}
+      <button class="btn btn-sm btn-primary" name="action" value="open">{{ t('practice.do_open') }}</button>
+      {% endif %}
+    </form>
+    {% endif %}
   </div>
 
   {% if request.query_params.get('from_archive') %}
     <div class="flash flash-info">{{ t('archive.draft_created') }}</div>
+  {% endif %}
+  {% if request.query_params.get('practice') == 'refused' %}
+    <div class="flash flash-warn">{{ t('practice.refused') }}</div>
   {% endif %}
   {% if request.query_params.get('saved') %}
     <div class="flash flash-success">{{ t('common.save') }} ✓</div>

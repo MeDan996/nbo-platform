@@ -44,7 +44,10 @@ Found by reading and testing the code, and more urgent than speed:
 
 - Two students with the same phone model can look like one device, and only 3 accounts may
   start from one address. In round 1 this would refuse many honest students (#61).
-- Questions of a coming exam are offered in practice (#75).
+- Questions of a coming exam were offered in practice (#75). Mostly repaired on `dev`:
+  questions are closed for practice until a reviewer opens them, and one on the paper of a
+  coming exam cannot be opened. Left in #75: hide exam questions from other authors, and act
+  when a question that is already open is put on a paper (now only a mark is shown).
 - There is no way to recover a password (#74).
 
 ## Order

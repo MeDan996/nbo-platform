@@ -53,7 +53,10 @@ issue, test and migration figures are out of date.
 - Exam measurement (M1-M8 in [AGENTS.md](../AGENTS.md)) was rebuilt on `dev` on 24 Dec:
   event stream in `services/telemetry.py`, player in `static/js/exam.js`. The same change
   fixed answers lost when given quickly one after another, and the Next button.
-- 451 tests pass, 2 are skipped. One migration head: `b9d0e1f2a3c4`.
+- Questions are closed for practice until a reviewer opens them (`services/practice_pool.py`),
+  on `dev` since 24 Dec. **After promotion practice is empty until reviewers open questions**
+  in the question bank.
+- 463 tests pass, 2 are skipped. One migration head: `c0e1f2a3b4d5`.
 
 **Working on the next issues**
 

@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (451 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (463 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -58,7 +58,9 @@ them, do not start again.
 - **Figures:** an image model translates labels or changes content, guided by words or by a
   drawing (`static/js/sketch.js`). Several image models can be configured.
 - **Review:** authors send chosen languages for review; reviewers approve or return. Only
-  approved questions reach practice sets.
+  approved questions reach practice sets, and only if a reviewer has also **opened them for
+  practice** (`Question.open_for_practice`, closed by default, `services/practice_pool.py`).
+  Any query that offers questions to students must use `practice_pool.OFFERED`.
 - **Archive** (`/creative/archive`): past papers of any olympiad as templates. 579 IBO
   questions from 2013-2018, filed under eight sections, plus whatever has been imported.
 - **Import** (`/creative/imports`): PDF, Word, Excel, CSV, JSON, Canvas exports, photos. AI
