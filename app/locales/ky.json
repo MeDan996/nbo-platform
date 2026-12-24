@@ -594,5 +594,7 @@
   "import.bulk_rejected": "Четке кагылды: {count}.",
   "import.warning.similar": "Кайталанганга окшойт",
   "import.looks_like": "Төмөнкүлөрдүн тексти менен дээрлик бирдей:",
-  "import.same_import": "ушул импортто"
+  "import.same_import": "ушул импортто",
+  "creative.image.model": "Модель",
+  "creative.image.error_no_model": "Бул модель мындан ары жеткиликсиз. Баракты жаңыртып, башкасын тандаңыз."
 }

@@ -10,11 +10,23 @@
   var generate = part("generate"), keep = part("keep");
   var from = document.getElementById("figure-from");
   var prompt = document.getElementById("figure-prompt");
+  var model = document.getElementById("figure-model"), madeWith = part("made-with");
   var modes = dialog.querySelectorAll("input[name=figure-mode]");
 
   var figure = null, locale = null;
   /* Counts requests, so a reply that arrives after the window moved on is dropped. */
   var ticket = 0;
+
+  /* Each browser remembers the model its author chose last. */
+  var MODEL = "figure-model";
+  try {
+    var last = localStorage.getItem(MODEL);
+    if (Array.prototype.some.call(model.options, function (o) { return o.value === last; })) model.value = last;
+  } catch (e) {}
+  model.addEventListener("change", function () {
+    /* The picture already made stays, to compare it with what this model makes. */
+    try { localStorage.setItem(MODEL, model.value); } catch (e) {}
+  });
 
   function say(text) { status.textContent = text || ""; }
   function mode() { return dialog.querySelector("input[name=figure-mode]:checked").value; }
@@ -26,6 +38,7 @@
   function busy(on) {
     generate.disabled = on;
     from.disabled = on;
+    model.disabled = on;
     prompt.readOnly = on;
     Array.prototype.forEach.call(modes, function (radio) { radio.disabled = on; });
   }
@@ -35,6 +48,7 @@
     ticket += 1;
     after.hidden = true;
     after.removeAttribute("src");
+    madeWith.textContent = "";
     keep.disabled = true;
     generate.textContent = dialog.dataset.generate;
     busy(false);
@@ -120,11 +134,12 @@
     fetch(dialog.dataset.url + "/" + figure + "/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: mode(), from_locale: from.value, to_locale: locale, prompt: prompt.value })
+      body: JSON.stringify({ mode: mode(), from_locale: from.value, to_locale: locale, prompt: prompt.value, model: model.value })
     }).then(read).then(function (body) {
       if (mine !== ticket) return;
       after.src = body.image;
       after.hidden = false;
+      madeWith.textContent = "(" + body.model + ")";
       generate.textContent = dialog.dataset.regenerate;
       say(dialog.dataset.done);
     }).catch(function (error) {

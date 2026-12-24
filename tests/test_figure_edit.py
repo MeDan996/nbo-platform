@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from types import SimpleNamespace
 
 import httpx
@@ -12,7 +13,7 @@ import pytest
 from azure.core.exceptions import ClientAuthenticationError
 from sqlalchemy import select
 
-from app.config import settings
+from app.config import ImageModel, _more_image_models, settings
 from app.models.content import Figure, Question
 from app.models.enums import Role
 from app.models.media import MediaFile
@@ -29,6 +30,8 @@ def fake_settings(monkeypatch):
     monkeypatch.setattr(settings, "azure_image_endpoint", "https://example.invalid/openai/v1")
     monkeypatch.setattr(settings, "azure_image_deployment", "test-images")
     monkeypatch.setattr(settings, "azure_image_api_key", "test-key")
+    monkeypatch.setattr(settings, "azure_image_name", "")
+    monkeypatch.setattr(settings, "more_image_models", [])
     # The text model reads a figure's labels; off unless a test stands in for it.
     monkeypatch.setattr(settings, "azure_openai_api_key", "")
 
@@ -45,7 +48,7 @@ def stand_in(monkeypatch, error=None):
         )
 
     client = SimpleNamespace(images=SimpleNamespace(edit=edit))
-    monkeypatch.setattr(llm, "_image_client", lambda: client)
+    monkeypatch.setattr(llm, "_image_client", lambda model: sent.update(asked=model) or client)
     return sent
 
 
@@ -104,7 +107,8 @@ def test_a_translation_is_shown_but_not_stored(client, db, monkeypatch, made):
 
     response = generate(client, made, prompt="Keep Latin names.")
 
-    assert response.json() == {"image": "data:image/png;base64," + base64.b64encode(NEW).decode()}
+    assert response.json() == {"image": "data:image/png;base64," + base64.b64encode(NEW).decode(),
+                               "model": "test-images"}
     assert sent["model"] == "test-images"
     assert sent["image"] == ("figure.png", OLD, "image/png")
     assert "from English into Russian" in sent["prompt"]
@@ -286,3 +290,54 @@ def test_a_failure_is_explained(client, monkeypatch, made, error, message):
     response = generate(client, made)
 
     assert response.status_code == 502 and message in response.json()["error"]
+
+
+# --------------------------------------------------------------------------- #
+# Choosing the model (issue 45)
+# --------------------------------------------------------------------------- #
+SECOND = ImageModel("Sunburst", "https://second.invalid/openai/v1", "gpt-image-x", "second-key")
+
+
+def test_the_author_chooses_the_model(client, monkeypatch, made):
+    monkeypatch.setattr(settings, "more_image_models", [SECOND])
+    sent = stand_in(monkeypatch)
+    page = client.get(f"/creative/questions/{made.question.id}?lang=en").text
+    picker = re.search(r'<select id="figure-model">.*?</select>', page, re.S).group(0)
+    assert re.findall(r'value="([^"]+)"', picker) == ["test-images", "Sunburst"]
+    assert "second-key" not in page and "second.invalid" not in page
+
+    assert generate(client, made, model="Sunburst").json()["model"] == "Sunburst"
+    assert sent["asked"] == SECOND and sent["model"] == "gpt-image-x"
+    assert generate(client, made).json()["model"] == "test-images"  # the first is the usual one
+
+
+def test_a_model_that_is_gone_is_not_replaced_silently(client, monkeypatch, made):
+    sent = stand_in(monkeypatch)
+    response = generate(client, made, model="Sunburst")
+    assert response.status_code == 400 and "no longer available" in response.json()["error"]
+    assert not sent
+
+
+def test_a_model_has_its_own_address_and_key():
+    client = llm._image_client(SECOND)
+    assert str(client.base_url) == "https://second.invalid/openai/v1/" and client.api_key == "second-key"
+
+
+@pytest.mark.parametrize("env, expected", [
+    ({}, []),
+    # On the same resource the first model's address and key are used.
+    ({"2_DEPLOYMENT": "b"}, [ImageModel("b", "https://one/openai/v1", "b", "key-1")]),
+    # The address as Azure's page shows it.
+    ({"2_DEPLOYMENT": "b", "2_NAME": "Bee", "2_ENDPOINT": "https://two/openai/v1/images/generations", "2_API_KEY": "key-2"},
+     [ImageModel("Bee", "https://two/openai/v1", "b", "key-2")]),
+    # A key is never sent to an address it was not given for.
+    ({"3_DEPLOYMENT": "c", "3_ENDPOINT": "https://three/openai/v1"}, [ImageModel("c", "https://three/openai/v1", "c", "")]),
+    ({"2_ENDPOINT": "https://two/openai/v1"}, []),
+])
+def test_more_models_come_from_the_environment(monkeypatch, env, expected):
+    for n in range(2, 10):
+        for name in ("DEPLOYMENT", "NAME", "ENDPOINT", "API_KEY"):
+            monkeypatch.delenv(f"AZURE_IMAGE_{n}_{name}", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(f"AZURE_IMAGE_{name}", value)
+    assert _more_image_models("https://one/openai/v1", "key-1") == expected

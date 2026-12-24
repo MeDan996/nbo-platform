@@ -341,7 +341,7 @@ def edit_question(question_id: int, ctx: PageContext = Depends(get_context)):
         nav="creative",
         question=question,
         missing_figures=missing_figures,
-        can_edit_images=llm.images_configured(),
+        image_models=[m.name for m in llm.image_models()],
         topics=topics,
         question_types=list(QuestionType),
         difficulties=list(Difficulty),
@@ -603,6 +603,7 @@ class ImageRequest(BaseModel):
     from_locale: str
     to_locale: str
     prompt: str = ""
+    model: str = ""  # a name from llm.image_models(); empty for the first
 
 
 def _owned_figure(ctx: PageContext, question_id: int, figure_id: int) -> tuple[Question, Figure]:
@@ -661,8 +662,12 @@ def generate_figure(
         return fail("no_prompt", 400)
     if len(prompt) > figure_edit.MAX_PROMPT:
         return fail("long_prompt", 400)
-    if not llm.images_configured():
+    models = llm.image_models()
+    if not models:
         return fail("not_configured", 503)
+    model = next((m for m in models if m.name == payload.model), None) if payload.model else models[0]
+    if model is None:
+        return fail("no_model", 400)
     source = _image_bytes(ctx, figure.path_for(payload.from_locale))
     if source is None:
         return fail("missing", 400)
@@ -683,10 +688,11 @@ def generate_figure(
             ),
             data,
             mime,
+            model,
         )
     except llm.LLMError as exc:
         return fail(exc.reason, 502)
-    return {"image": "data:image/png;base64," + base64.b64encode(made).decode()}
+    return {"image": "data:image/png;base64," + base64.b64encode(made).decode(), "model": model.name}
 
 
 @router.post("/questions/{question_id}/figures/{figure_id}/keep")
