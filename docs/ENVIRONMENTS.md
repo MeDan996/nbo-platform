@@ -64,6 +64,20 @@ Both environments use the same variables. These differ:
 | `NBO_ENV_LABEL` | not set | `dev` (shows the banner and sets `noindex`) |
 | `NBO_DATABASE_URL` | `${{Postgres.DATABASE_URL}}` | `${{Postgres.DATABASE_URL}}` (resolves to the dev database) |
 
+### Image models
+
+The picture editor offers every image model configured on the service:
+
+| Variable | Meaning |
+| --- | --- |
+| `AZURE_IMAGE_DEPLOYMENT` | Name of the first (usual) deployment |
+| `AZURE_IMAGE_ENDPOINT` | Its address. The one Azure shows, ending in `/images/generations`, works too |
+| `AZURE_IMAGE_API_KEY` | Its key; without one the app signs in with Entra ID |
+| `AZURE_IMAGE_NAME` | Optional name for the picker |
+| `AZURE_IMAGE_2_DEPLOYMENT` | A second deployment, and so on up to `AZURE_IMAGE_9_...` |
+| `AZURE_IMAGE_2_ENDPOINT`, `AZURE_IMAGE_2_API_KEY` | Only if it is on another Azure resource |
+| `AZURE_IMAGE_2_NAME` | Optional name for the picker; needed if two deployments have the same name |
+
 The first admin of an empty database can be created at start-up with
 `NBO_BOOTSTRAP_ADMIN_EMAIL`, `NBO_BOOTSTRAP_ADMIN_PASSWORD` and optionally
 `NBO_BOOTSTRAP_ADMIN_USERNAME`, `NBO_BOOTSTRAP_ADMIN_FIRST_NAME`,

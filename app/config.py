@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import os
+import re
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from dotenv import dotenv_values
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -25,6 +28,36 @@ def _normalize_database_url(url: str) -> str:
     elif url.startswith("postgresql://"):
         url = "postgresql+psycopg://" + url[len("postgresql://"):]
     return url
+
+
+@dataclass(frozen=True)
+class ImageModel:
+    name: str
+    endpoint: str
+    deployment: str
+    api_key: str = ""
+
+
+def _api_address(url: str) -> str:
+    """The address of the API. Azure's page for a deployment shows a longer one,
+    ending in /images/generations, so accept that too."""
+    return re.sub(r"/images/(generations|edits)$", "", url.strip().split("?")[0].rstrip("/"))
+
+
+def _more_image_models(endpoint: str, api_key: str) -> list[ImageModel]:
+    """AZURE_IMAGE_2_DEPLOYMENT, with _NAME, _ENDPOINT and _API_KEY if they differ
+    from the first model's. A key only goes to the address it was given for."""
+    env = {**dotenv_values(BASE_DIR / ".env"), **os.environ}
+    found = []
+    for n in range(2, 10):
+        def value(name: str) -> str:
+            return (env.get(f"AZURE_IMAGE_{n}_{name}") or "").strip()
+
+        address = _api_address(value("ENDPOINT")) or endpoint
+        if value("DEPLOYMENT") and address:
+            key = value("API_KEY") or (api_key if address == endpoint else "")
+            found.append(ImageModel(value("NAME") or value("DEPLOYMENT"), address, value("DEPLOYMENT"), key))
+    return found
 
 
 class Settings(BaseSettings):
@@ -52,6 +85,17 @@ class Settings(BaseSettings):
     azure_image_endpoint: str = Field("", validation_alias="AZURE_IMAGE_ENDPOINT")
     azure_image_deployment: str = Field("", validation_alias="AZURE_IMAGE_DEPLOYMENT")
     azure_image_api_key: str = Field("", validation_alias="AZURE_IMAGE_API_KEY")
+    # What the picker calls it, if not by its deployment name.
+    azure_image_name: str = Field("", validation_alias="AZURE_IMAGE_NAME")
+    # More image models to choose from, set as AZURE_IMAGE_2_DEPLOYMENT and so on up
+    # to 9, see `_more_image_models`.
+    more_image_models: list[ImageModel] = []
+
+    @model_validator(mode="after")
+    def _find_image_models(self):
+        self.azure_image_endpoint = _api_address(self.azure_image_endpoint)
+        self.more_image_models = _more_image_models(self.azure_image_endpoint, self.azure_image_api_key)
+        return self
 
     @model_validator(mode="before")
     @classmethod

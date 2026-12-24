@@ -594,5 +594,7 @@
   "import.bulk_rejected": "Отклонено: {count}.",
   "import.warning.similar": "Похоже на повтор",
   "import.looks_like": "Почти та же формулировка, что и:",
-  "import.same_import": "в этом импорте"
+  "import.same_import": "в этом импорте",
+  "creative.image.model": "Модель",
+  "creative.image.error_no_model": "Эта модель больше недоступна. Обновите страницу и выберите другую."
 }

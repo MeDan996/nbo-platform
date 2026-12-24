@@ -206,9 +206,9 @@
                    data-figure="{{ figure.id }}" data-locale="{{ loc }}">
               <div class="row row-wrap fig-tools">
                 <button class="btn btn-sm btn-outline" type="button" data-figure-edit="{{ figure.id }}"
-                        data-loc="{{ loc }}" {{ 'disabled' if not can_edit_images }}>
+                        data-loc="{{ loc }}" {{ 'disabled' if not image_models }}>
                   {{ t('creative.image.edit') }} ({{ loc | upper }})</button>
-                {% if not can_edit_images %}
+                {% if not image_models %}
                 <span class="text-small text-muted">{{ t('creative.image.error_not_configured') }}</span>
                 {% endif %}
               </div>
@@ -464,6 +464,10 @@
       <select id="figure-from">
         {% for loc in editor_locales %}<option value="{{ loc }}">{{ loc | upper }}</option>{% endfor %}
       </select>
+      <label for="figure-model">{{ t('creative.image.model') }}</label>
+      <select id="figure-model">
+        {% for name in image_models %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+      </select>
     </div>
     <div class="field">
       <label for="figure-prompt">{{ t('creative.image.prompt') }}</label>
@@ -473,7 +477,7 @@
     </div>
     <div class="fig-compare">
       <figure><figcaption>{{ t('creative.image.before') }}</figcaption><img data-editor-before alt=""></figure>
-      <figure><figcaption>{{ t('creative.image.after') }}</figcaption><img data-editor-after alt="" hidden></figure>
+      <figure><figcaption>{{ t('creative.image.after') }} <span class="text-muted" data-editor-made-with></span></figcaption><img data-editor-after alt="" hidden></figure>
     </div>
     <p class="text-small text-muted">{{ t('creative.image.check') }}</p>
     <p class="text-small" data-editor-status role="status"></p>

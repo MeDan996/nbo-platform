@@ -594,5 +594,7 @@
   "import.bulk_rejected": "Rejected: {count}.",
   "import.warning.similar": "Looks like a duplicate",
   "import.looks_like": "Nearly the same wording as:",
-  "import.same_import": "in this import"
+  "import.same_import": "in this import",
+  "creative.image.model": "Model",
+  "creative.image.error_no_model": "This model is no longer available. Reload the page and choose another."
 }

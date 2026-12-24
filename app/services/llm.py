@@ -13,7 +13,7 @@ from contextlib import contextmanager
 import openai
 from azure.core.exceptions import ClientAuthenticationError
 
-from app.config import settings
+from app.config import ImageModel, settings
 
 log = logging.getLogger("nbo")
 
@@ -135,34 +135,44 @@ def ask_json(
         raise LLMError("failed") from exc
 
 
+def image_models() -> list[ImageModel]:
+    """The image models an author can choose from; the first is the usual one."""
+    first = []
+    if settings.azure_image_endpoint and settings.azure_image_deployment:
+        first = [ImageModel(settings.azure_image_name or settings.azure_image_deployment,
+                            settings.azure_image_endpoint, settings.azure_image_deployment,
+                            settings.azure_image_api_key)]
+    return first + settings.more_image_models
+
+
 def images_configured() -> bool:
-    return bool(settings.azure_image_endpoint and settings.azure_image_deployment)
+    return bool(image_models())
 
 
-def _image_client() -> openai.OpenAI:
-    key = settings.azure_image_api_key
+def _image_client(model: ImageModel) -> openai.OpenAI:
+    key = model.api_key
     if not key:
         from azure.identity import DefaultAzureCredential, get_bearer_token_provider
 
         key = get_bearer_token_provider(DefaultAzureCredential(), "https://ai.azure.com/.default")
     # An image takes minutes and costs more than text, so it is never retried unasked.
     return openai.OpenAI(
-        base_url=settings.azure_image_endpoint, api_key=key, timeout=240.0, max_retries=0
+        base_url=model.endpoint, api_key=key, timeout=240.0, max_retries=0
     )
 
 
-def edit_image(prompt: str, image: bytes, mime: str) -> bytes:
-    """Return a PNG made from `image` as `prompt` asks."""
+def edit_image(prompt: str, image: bytes, mime: str, model: ImageModel) -> bytes:
+    """Return a PNG made by `model` from `image` as `prompt` asks."""
     with _named_errors("image edit"):
-        result = _image_client().images.edit(
-            model=settings.azure_image_deployment,
+        result = _image_client(model).images.edit(
+            model=model.deployment,
             image=("figure." + mime.split("/")[1], image, mime),
             prompt=prompt,
             n=1,
             size="auto",
         )
 
-    log.info("image edit: model=%s usage=%s", settings.azure_image_deployment, result.usage)
+    log.info("image edit: model=%s usage=%s", model.deployment, result.usage)
     try:
         return base64.b64decode(result.data[0].b64_json, validate=True)
     except (IndexError, TypeError, ValueError) as exc:
