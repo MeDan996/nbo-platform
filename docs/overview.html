@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>NBO Platform overview</title>
+<meta name="claude:search" content="Overview and roadmap of the NBO Platform, a website for a national biology olympiad. Explains its four modules (question generation, exam taking, performance infographics, anti-cheating), what works today, what is planned, the order of work and the decisions still open. A long illustrated document with a plant drawing and example exam timelines; also called a project summary, manifesto or handover.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1710);--ink:light-dark(#22170f,#f1efe6);--soft:light-dark(#5d5046,#b9bdae);--line:light-dark(#d9d3c8,#2c3d31);
+--field:light-dark(#d5ecc2,#16301e);--deep:light-dark(#17502c,#8fd07f);--leaf:light-dark(#3f9a3c,#6cc25d);--bark:light-dark(#4a2c18,#a9825f);--warn:light-dark(#c8420f,#ff9264);--warnbg:light-dark(#ffe6d8,#3a1c0f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 "Golos Text",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(30px,5vw,68px) max(5vw,16px)}.in{max-width:1180px;margin:auto}.field{background:var(--field)}
+h1{font-size:clamp(33px,5vw,52px);line-height:1.05;font-weight:800;margin:0 0 18px;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:clamp(26px,3.4vw,36px);line-height:1.1;font-weight:800;margin:0 0 14px;text-wrap:balance}h3{font-size:19px;line-height:1.25;margin:26px 0 6px}
+p{margin:0 0 12px;max-width:68ch}ul,ol{margin:0 0 12px;padding-left:1.2em;max-width:68ch}li{margin:5px 0}a{color:var(--deep)}
+.lead{font-size:19px;line-height:1.5}.soft{color:var(--soft)}small,.small{font-size:14.5px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:4vw;align-items:center}.hero svg{width:100%;height:auto;display:block}
+nav{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}nav div{display:flex;gap:22px;overflow-x:auto;padding:0 max(5vw,16px)}nav a{flex:none;padding:13px 0;text-decoration:none;color:var(--ink);font-weight:500;font-size:15px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 5vw}.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15.5px}th,td{text-align:left;vertical-align:top;padding:11px 14px 11px 0;border-top:1px solid var(--line)}th{font-size:14px;color:var(--soft);font-weight:500;border:0}td:first-child{font-weight:700}
+.tag{display:inline-block;padding:2px 9px;border-radius:99px;font-size:13.5px;font-weight:700;background:var(--field);color:var(--deep)}.tag.p{background:none;box-shadow:inset 0 0 0 1.5px var(--soft);color:var(--soft)}.tag.g{background:var(--deep);color:var(--bg)}
+.must{background:var(--warnbg);padding:20px 24px;border-radius:10px;margin:20px 0}.must h3{margin:0 0 6px;color:var(--warn)}.must>:last-child{margin-bottom:0}
+.sit{margin:22px 0 6px}.sit h3{margin:20px 0 4px}.track{position:relative;height:58px;background:var(--bg);border-radius:6px;overflow:hidden}
+.track i{position:absolute;bottom:0;background:var(--leaf);border-radius:2px 2px 0 0}.track b{position:absolute;top:0;bottom:0;background:var(--warn);opacity:.32}.track u{position:absolute;top:7px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--ink)}
+.axis{display:flex;justify-content:space-between;font-size:13.5px;color:var(--soft);margin-top:4px}.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;margin:12px 0 0}.key span::before{content:"";display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-1px;border-radius:3px;background:var(--c)}
+.steps{list-style:none;padding:0;max-width:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:18px 0}.steps li{background:var(--field);padding:16px;margin:0}.steps li:nth-child(4){background:var(--deep);color:var(--bg)}.steps b{display:block;font-size:17px;margin-bottom:4px}.steps span{font-size:14.5px;line-height:1.4;display:block}
+.phase{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:4px 30px;border-top:1px solid var(--line);padding:16px 0}.phase h3{margin:0}.phase p{margin:0}
+.ask{counter-reset:a;list-style:none;padding:0;max-width:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 34px}.ask li{margin:0;border-top:3px solid var(--deep);padding-top:10px}.ask b{display:block}
+@media(max-width:820px){.hero,.two{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.ask{grid-template-columns:minmax(0,1fr)}.phase{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:15px}.stack thead{display:none}.stack tr{display:block;border-top:1px solid var(--line);padding:10px 0}.stack td{display:block;border:0;padding:2px 0}.stack td[data-l]::before{content:attr(data-l) ": ";color:var(--soft);font-weight:500}}
+@media print{nav{display:none}}
+</style></head><body>
+
+<header class="band field"><div class="in hero"><div>
+<h1>One branch has grown. Three are waiting.</h1>
+<p class="lead">NBO Platform is the website for Kyrgyzstan's national biology olympiad, in Russian, Kyrgyz and English. Since October almost all work went into creating questions. Next come taking exams, showing students how they perform, and protecting exams from cheating.</p>
+<p>The three waiting modules already work in a first version from 22 September. We extend them; we do not start again.</p>
+<p class="small soft">Written 24 December 2026 for people joining the project. Developers and AI agents: read AGENTS.md in the repository, which has the technical details.</p>
+</div>
+<svg viewBox="0 0 625 430" role="img" aria-label="A plant with four branches: question generation in full leaf, the other three with small young leaves">
+<g fill="none" stroke="var(--bark)" stroke-linecap="round"><path d="M282 418C286 330 276 240 284 120" stroke-width="13"/><path d="M281 215C330 180 380 130 420 92" stroke-width="9"/><path d="M281 300C340 286 390 262 430 246" stroke-width="7"/><path d="M280 262C230 250 180 218 142 196" stroke-width="7"/><path d="M282 170C250 140 222 110 200 78" stroke-width="7"/></g>
+<g id="leaves"></g>
+<path d="M196 418q86-26 176 0z" fill="var(--bark)"/>
+<g fill="var(--ink)" font-weight="700" font-size="18"><text x="512" y="78">Question</text><text x="512" y="99">generation</text><text x="492" y="236">Exam</text><text x="492" y="257">taking</text><text x="16" y="172">Anti-cheating</text><text x="40" y="46">Performance</text><text x="40" y="67">infographics</text></g></svg>
+</div></header>
+
+<nav aria-label="Sections"><div><a href="#today">Today</a><a href="#exam">Exam taking</a><a href="#cheat">Anti-cheating</a><a href="#stats">Infographics</a><a href="#order">Order of work</a><a href="#decide">Decisions</a><a href="#join">Contributing</a></div></nav>
+
+<main>
+<section class="band" id="today"><div class="in">
+<h2>What works today</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Module</th><th>What people can do now</th><th>State</th></tr></thead><tbody>
+<tr><td>Question generation</td><td data-l="Now">Write questions in three languages with figures, translate them with AI, redraw figures with AI from words or a sketch, start from past papers, import whole question banks (PDF, Word, Excel, Canvas, photos), and review everything before students see it.</td><td>Mature</td></tr>
+<tr><td>Exam taking</td><td data-l="Now">Sit timed exams that save every answer and survive a lost connection, with shuffled questions and official IBO marking. Practise by topic at any time.</td><td>First version</td></tr>
+<tr><td>Performance infographics</td><td data-l="Now">See a rating, results over time, strong and weak topics compared with everyone, a calendar of activity, and a leaderboard by school.</td><td>First version</td></tr>
+<tr><td>Anti-cheating</td><td data-l="Now">Block repeat attempts and shared devices, flag suspicious behaviour, and let an administrator review each sitting. Nothing is cancelled automatically.</td><td>First version</td></tr>
+</tbody></table></div>
+<p style="margin-top:18px">In the question archive there are 579 IBO questions from 2013 to 2018, and imported papers join them. The site has automated tests and a separate test site for trying changes.</p>
+<p class="small"><span class="tag g">Goal</span> below means the project owner asked for it. <span class="tag p">Proposal</span> means it is suggested here and not yet agreed.</p>
+</div></section>
+
+<section class="band field" id="exam"><div class="in">
+<h2>Exam taking: record how an exam is taken, not only the answers</h2>
+<p><span class="tag g">Goal</span></p>
+<p class="lead">An honest student leaves a different trail from someone who copies answers from an AI. We want to record that trail.</p>
+<div class="sit"><h3>Honest sitting</h3><p class="small">Works through the hour, returns to hard questions, spends longer on some than others.</p><div class="track" data-a></div><div class="axis"><span>0 min</span><span>15</span><span>30</span><span>45</span><span>60 min</span></div>
+<h3>Sitting to look at more closely</h3><p class="small">Leaves the page before each group of answers, finishes in a few minutes, then waits for the end.</p><div class="track" data-b></div><div class="axis"><span>0 min</span><span>15</span><span>30</span><span>45</span><span>60 min</span></div>
+<p class="key"><span style="--c:var(--leaf)">Activity on the page</span><span style="--c:var(--warn)">Away from the page</span><span style="--c:var(--ink)">Answer given</span></p></div>
+<p class="small soft">Both sittings are invented examples. The second one is a reason to look, not proof: a strong student can also finish early and wait.</p>
+<div class="two"><div><h3>What the owner wants recorded</h3><ul><li>How long the exam took</li><li>Time from first seeing a question to answering it</li><li>How often a student returns to a question already answered</li><li>Time between the statements of a true/false question</li><li>How often the student leaves the page</li><li>How activity and idle time are spread over the exam</li></ul></div>
+<div><h3>Worth adding <span class="tag p">Proposal</span></h3><ul><li>Answers given just after returning to the page, and how often they are right</li><li>Reading time compared with the length of the text</li><li>Whether hard questions take longer than easy ones</li><li>Answers changed, and in which direction</li><li>The result compared with the student's own earlier results</li><li>Hard questions right while easy ones are wrong</li></ul></div></div>
+<div class="must"><h3>First, repair what we measure today</h3><p>Reading and running the code showed errors that would mislead any analysis:</p><ul><li>Time on a question keeps only the longest visit. Two visits of 40 and 50 seconds are stored as 50.</li><li>Leaving the page once is counted twice.</li><li>We do not record when a student comes back, which question was open, or whether anyone was active.</li><li>Moving to the next question is recorded as if an answer had changed.</li></ul><p>Data collected before the repair must not be used to judge anyone.</p></div>
+</div></section>
+
+<section class="band" id="cheat"><div class="in">
+<h2>Anti-cheating: the system points, people decide</h2>
+<p><span class="tag g">Goal</span></p>
+<p class="lead">Statistics over these records flag the sittings most in need of a look. The front camera takes about 10 photographs at unpredictable moments. A committee judges.</p>
+<ol class="steps"><li><b>Record</b><span>Behaviour during the exam, and photographs</span></li><li><b>Compare</b><span>Each student with others on the same exam, question by question</span></li><li><b>Flag</b><span>A list ordered by priority for review, with the evidence</span></li><li><b>Judge</b><span>Two committee members decide separately and give reasons</span></li><li><b>Answer</b><span>The student can explain and appeal before anything is final</span></li></ol>
+<div class="must"><h3>A condition before any photograph: the participants are mostly minors</h3><ul><li>Legal advice on Kyrgyz law, and consent from parents and students</li><li>A clear notice of what is recorded and why</li><li>A way to take part without a camera</li><li>A date on which photographs are deleted, and a short list of who can open them</li></ul></div>
+<div class="two"><div><h3>What this can and cannot catch</h3><p>It can show answers copied from elsewhere on the same device, one person answering for another, and students who answer alike. It <b>cannot see a second phone</b>, which is the easiest way to use an AI. Timing and photographs make that harder; they do not rule it out.</p><p>The surest protection for the final rounds is still a supervised room.</p></div>
+<div><h3>Why not automatic punishment?</h3><p>Every signal also has an innocent explanation: a weak phone, a message from a parent, a student who knows the topic well. Today's rule for similar answers shows the danger. In a simulation of 300 students working independently on a true/false exam, it flagged about 70 pairs by chance, and thousands on a harder paper.</p><p>So limits must be set on real, supervised exams, and the first exams should be analysed silently.</p></div></div>
+<h3>Photographs in practice <span class="tag p">Proposal</span></h3>
+<p>A test picture before the start, then one photograph at a random moment in each tenth of the exam. Some honest students will have no working camera, for example inside the browsers of Telegram or Instagram, so a missing photograph is noted but is not an offence. People look at the photographs; there is no face recognition. Ten photographs from 1,000 students take about 500 MB, stored privately.</p>
+</div></section>
+
+<section class="band field" id="stats"><div class="in">
+<h2>Infographics: "Where do I stand, and what should I do next?"</h2>
+<p><span class="tag g">Goal</span></p>
+<div class="scroll"><table class="stack"><thead><tr><th>A student should see</th><th>We have</th><th>Missing</th></tr></thead><tbody>
+<tr><td>Position among schoolmates</td><td data-l="We have">Leaderboard filtered by school</td><td data-l="Missing">Own position and distribution; only the first 100 are listed</td></tr>
+<tr><td>Position in the region</td><td data-l="We have">Nothing yet</td><td data-l="Missing">A list of regions, and a region for each school and student</td></tr>
+<tr><td>Position overall</td><td data-l="We have">Rating, and rank in each exam</td><td data-l="Missing">Own place when outside the first 100</td></tr>
+<tr><td>Weak topics</td><td data-l="We have">Accuracy by topic compared with everyone</td><td data-l="Missing">Advice, and a practice set to start with one press</td></tr>
+<tr><td>Progress</td><td data-l="We have">Results over time, rating history</td><td data-l="Missing">Adjustment for difficulty; an easy exam now looks like progress</td></tr>
+</tbody></table></div>
+<p style="margin-top:18px"><b>Privacy matters here too.</b> Public profiles now show a student's accuracy by topic to anyone. Comparisons in groups of fewer than five would reveal individuals. Students should choose what others can see.</p>
+</div></section>
+
+<section class="band" id="order"><div class="in">
+<h2>Measure first, because lost behaviour cannot be recovered</h2>
+<p><span class="tag p">Proposal</span> The order, not a calendar. Dates depend on who joins and when the next exams are.</p>
+<div class="phase"><h3>Agree</h3><p>Settle the decisions below and start the legal check.</p></div>
+<div class="phase"><h3>Measure correctly</h3><p>Repair the errors, record the full trail of an exam, tell students what is recorded, and test with as many simultaneous users as we expect.</p></div>
+<div class="phase"><h3>Compute</h3><p>Turn the trail into the measures above and show one sitting as a timeline. Run silently on real exams.</p></div>
+<div class="phase"><h3>Standing and progress</h3><p>Regions, "Where I stand", advice and fair progress. This can go on beside the two steps above, so it suits a second group of contributors.</p></div>
+<div class="phase"><h3>Committee</h3><p>Its role, cases, two opinions, appeal, and a record of every action.</p></div>
+<div class="phase"><h3>Photographs</h3><p>Only after consent and the committee are in place: nobody is photographed before someone is responsible for the pictures.</p></div>
+<div class="phase"><h3>Flags from statistics</h3><p>Limits set with data from supervised exams, and a fairer check for similar answers.</p></div>
+</div></section>
+
+<section class="band field" id="decide"><div class="in">
+<h2>Nine decisions only the olympiad can make</h2>
+<ol class="ask">
+<li><b>Which exams are watched?</b>Official exams only is recommended; practice should stay relaxed.</li>
+<li><b>Is a camera compulsory?</b>What happens to a student who has none, or refuses?</li>
+<li><b>How long is data kept?</b>And who makes sure it is deleted?</li>
+<li><b>Who is on the committee?</b>How many opinions decide, and how does a student appeal?</li>
+<li><b>What do families sign?</b>And who checks it against the law?</li>
+<li><b>Which regions do we use?</b>By the school's place or the student's home?</li>
+<li><b>What is public?</b>Name, school, rank, topics?</li>
+<li><b>How many sit at once?</b>This sets the load test.</li>
+<li><b>Can the first exams be supervised?</b>They give the honest baseline that the statistics need.</li>
+</ol></div></section>
+
+<section class="band" id="join"><div class="in two"><div>
+<h2>How to contribute</h2>
+<ul><li>Ideas and problems go into the site's own Issues page, open to authors, reviewers and administrators.</li><li>Changes go to the test site first. They reach the real site only when the owner agrees.</li><li>Every text appears in Russian, Kyrgyz and English, and every page must work on a phone.</li><li>Passwords and keys never go into the code, an issue or a chat.</li></ul></div>
+<div><h2>Where people can help</h2>
+<ul><li><b>Biology teachers:</b> review imported questions, and say what a fair pace for each type is.</li><li><b>Statisticians:</b> comparison within an exam, similar answers, fair progress.</li><li><b>Developers:</b> the exam player, the timeline of a sitting, charts for students.</li><li><b>Lawyers and school staff:</b> consent, data rules, committee procedure.</li></ul></div></div></section>
+</main>
+
+<script>{
+const L=document.getElementById('leaves');
+const leaf=(x,y,a,s)=>`<g transform="translate(${x} ${y}) rotate(${a}) scale(${s})"><path d="M0 0C10-26 40-34 66-20C48 6 22 14 0 0Z" fill="var(--leaf)"/><path d="M0 0C22 14 48 6 66-20C44-14 20-6 0 0Z" fill="var(--deep)" opacity=".35"/></g>`;
+const big=[[330,174,-95,1],[335,172,15,1.05],[362,146,-100,1.1],[368,142,20,1.1],[394,116,-105,1],[398,112,25,1.05],[420,92,-20,1.2],[418,94,-75,1]],
+small=[[430,246,-15,.75],[392,262,-80,.5],[142,196,180,.75],[184,219,-110,.5],[200,78,-105,.75],[226,114,165,.5],[284,120,-60,.6]];
+L.innerHTML=[...big,...small].map(p=>leaf(...p)).join('');
+/* Invented sittings: [minute, height], away [from, to], answers at minutes. */
+const draw=(el,act,away,ans)=>{const m=v=>(v/60*100).toFixed(2)+'%';el.innerHTML=away.map(([a,b])=>`<b style="left:${m(a)};width:${m(b-a)}"></b>`).join('')+act.map(([t,h])=>`<i style="left:${m(t)};width:1.35%;height:${h}%"></i>`).join('')+ans.map(t=>`<u style="left:${m(t)}"></u>`).join('')};
+const wave=[22,30,41,35,26,18,33,44,38,24,15,29,40,46,31,20];
+draw(document.querySelector('[data-a]'),[...Array(58)].map((_,i)=>[i+1,wave[i%16]+(i*7)%13]).filter(([t])=>t<24||t>25),[[24,25.4]],[3,5,9,11,16,18,21,28,31,36,38,43,47,50,54,57]);
+draw(document.querySelector('[data-b]'),[[0,30],[2.2,52],[3,44],[5.1,55],[5.9,40],[8,50],[8.8,36],[58.5,20]],[[1,2.2],[3.9,5],[6.8,8]],[2.6,3,3.4,5.4,5.8,6.2,8.3,8.7,9.1]);
+}</script>
+</body></html>

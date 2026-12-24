@@ -9,9 +9,12 @@ organised, see [ARCHIVE_SECTIONS.md](ARCHIVE_SECTIONS.md).
 This section is current. The sections below it date from 29 Nov, and their commit,
 issue, test and migration figures are out of date.
 
+**Summary and roadmap** of the four modules: [AGENTS.md](../AGENTS.md) for agents,
+[overview.html](overview.html) for people. Update both when a module changes.
+
 **State**
 
-- Production (`master`, `b11ac9a`, promoted 24 Dec) has everything built so far, and the
+- Production (`master`, `47da100`, promoted 24 Dec) has everything built so far, and the
   Issues panel has no open issues. `dev` is ahead of `master` only by notes.
 - Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
@@ -44,7 +47,7 @@ issue, test and migration figures are out of date.
   marks are left in the results, try the API's `markup` field: it is made for drawings
   over a picture, but documented for GPT Image 2.5 only and not checked on Azure.
 - The header measures itself (script in `base.html`): normal, `is-tight`, or `is-compact`
-  with the menu button. On `dev` since 24 Dec.
+  with the menu button. In production since 24 Dec (`47da100`).
 - 431 tests pass, 2 are skipped. One migration head: `a8c9d0e1f2b3`.
 
 **Working on the next issues**
