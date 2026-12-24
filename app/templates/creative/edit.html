@@ -450,6 +450,7 @@
   <dialog class="fig-editor" data-figure-editor data-url="/creative/questions/{{ question.id }}/figures"
           data-working="{{ t('creative.image.working') }}" data-done="{{ t('creative.image.done') }}"
           data-saving="{{ t('creative.image.saving') }}" data-failed="{{ t('creative.image.error_failed') }}"
+          data-lose-sketch="{{ t('sketch.lose') }}" data-empty-sketch="{{ t('sketch.empty') }}"
           data-generate="{{ t('creative.image.generate') }}" data-regenerate="{{ t('creative.image.regenerate') }}">
     <h2 style="font-size:18px;margin:0 0 10px">{{ t('creative.image.title') }}
       (<span data-editor-target></span>)</h2>
@@ -473,8 +474,17 @@
       <label for="figure-prompt">{{ t('creative.image.prompt') }}</label>
       <textarea id="figure-prompt" rows="3" maxlength="2000"
                 data-translate-hint="{{ t('creative.image.hint_translate') }}"
-                data-change-hint="{{ t('creative.image.hint_change') }}"></textarea>
+                data-change-hint="{{ t('creative.image.hint_change') }}"
+                data-sketch-hint="{{ t('sketch.hint') }}"></textarea>
     </div>
+    <fieldset class="row row-wrap fig-editor-row" data-editor-sketching hidden style="border:0;padding:0;margin:0 0 10px;min-width:0">
+      <legend class="hidden">{{ t('sketch.title') }}</legend>
+      <b>{{ t('sketch.title') }}</b>
+      {% for kind in ('none', 'over', 'blank') %}
+      <label class="checkbox"><input type="radio" name="figure-sketch" value="{{ kind }}" {{ 'checked' if kind == 'none' }}> {{ t('sketch.kind_' ~ kind) }}</label>
+      {% endfor %}
+    </fieldset>
+    {% include "creative/_sketchpad.html" %}
     <div class="fig-compare">
       <figure><figcaption>{{ t('creative.image.before') }}</figcaption><img data-editor-before alt=""></figure>
       <figure><figcaption>{{ t('creative.image.after') }} <span class="text-muted" data-editor-made-with></span></figcaption><img data-editor-after alt="" hidden></figure>
@@ -529,6 +539,7 @@
 {% block scripts %}
 <script src="{{ asset('static/js/format-toolbar.js') }}"></script>
 <script src="{{ asset('static/js/translate.js') }}"></script>
+<script src="{{ asset('static/js/sketch.js') }}"></script>
 <script src="{{ asset('static/js/figure-editor.js') }}"></script>
 <script>
 /* One language switch: every pane in the "lang" group (question text, figure

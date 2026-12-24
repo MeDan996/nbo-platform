@@ -341,3 +341,50 @@ def test_more_models_come_from_the_environment(monkeypatch, env, expected):
     for name, value in env.items():
         monkeypatch.setenv(f"AZURE_IMAGE_{name}", value)
     assert _more_image_models("https://one/openai/v1", "key-1") == expected
+
+
+# --------------------------------------------------------------------------- #
+# Showing the change with a drawing (issue 47)
+# --------------------------------------------------------------------------- #
+DRAWN = b"\x89PNG\r\n\x1a\na drawing"
+SKETCH = "data:image/png;base64," + base64.b64encode(DRAWN).decode()
+
+
+@pytest.mark.parametrize("kind, words", [("over", "marks the author drew"), ("blank", "a rough sketch by the author")])
+def test_a_drawing_goes_along_with_the_picture(client, monkeypatch, made, kind, words):
+    sent = stand_in(monkeypatch)
+    response = generate(client, made, mode="change", from_locale="ru", prompt="Move it", sketch_kind=kind, sketch=SKETCH)
+    assert response.status_code == 200
+    assert sent["image"] == [("figure.png", OLD, "image/png"), ("sketch.png", DRAWN, "image/png")]
+    assert words in sent["prompt"] and "The author explains: Move it" in sent["prompt"]
+
+
+def test_a_drawing_can_speak_for_itself(client, monkeypatch, made):
+    sent = stand_in(monkeypatch)
+    assert generate(client, made, mode="change", from_locale="ru", sketch_kind="over", sketch=SKETCH).status_code == 200
+    assert "The author explains" not in sent["prompt"]
+
+
+@pytest.mark.parametrize("changes", [
+    {"sketch": ""}, {"sketch": "data:image/png;base64,%%%"}, {"sketch_kind": "other"},
+    {"sketch": "data:image/png;base64," + base64.b64encode(b"<svg>").decode()},
+    {"sketch": SKETCH.replace("png", "svg+xml")},
+])
+def test_something_that_is_not_a_drawing_is_refused(client, monkeypatch, made, changes):
+    sent = stand_in(monkeypatch)
+    body = {"mode": "change", "from_locale": "ru", "prompt": "x", "sketch_kind": "over", "sketch": SKETCH, **changes}
+    response = generate(client, made, **body)
+    assert response.status_code == 400 and "drawing could not be read" in response.json()["error"]
+    assert not sent
+
+
+def test_a_translation_takes_no_drawing(client, monkeypatch, made):
+    sent = stand_in(monkeypatch)
+    assert generate(client, made, sketch_kind="over", sketch=SKETCH).status_code == 200
+    assert sent["image"] == ("figure.png", OLD, "image/png")
+
+
+@pytest.mark.parametrize("lang", ["en", "ru", "ky"])
+def test_the_drawing_pad_is_translated(client, made, lang):
+    page = client.get(f"/creative/questions/{made.question.id}?lang={lang}").text
+    assert page.count("data-tool=") == 9 and not re.search(r"\bsketch\.[a-z_]+(?!\.?js)\b(?<!sketch\.js)", page)

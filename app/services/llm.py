@@ -161,12 +161,19 @@ def _image_client(model: ImageModel) -> openai.OpenAI:
     )
 
 
-def edit_image(prompt: str, image: bytes, mime: str, model: ImageModel) -> bytes:
-    """Return a PNG made by `model` from `image` as `prompt` asks."""
+def edit_image(
+    prompt: str, image: bytes, mime: str, model: ImageModel, sketch: bytes | None = None
+) -> bytes:
+    """Return a PNG made by `model` from `image` as `prompt` asks.
+
+    `sketch` is a PNG that goes along as the second image. (The API also has a
+    `markup` field for drawings over a picture, but only for some models.)
+    """
+    figure = ("figure." + mime.split("/")[1], image, mime)
     with _named_errors("image edit"):
         result = _image_client(model).images.edit(
             model=model.deployment,
-            image=("figure." + mime.split("/")[1], image, mime),
+            image=[figure, ("sketch.png", sketch, "image/png")] if sketch else figure,
             prompt=prompt,
             n=1,
             size="auto",

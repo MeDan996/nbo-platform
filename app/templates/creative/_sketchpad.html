@@ -1,0 +1,35 @@
+{# The drawing pad of the figure editor; the work is in static/js/sketch.js. #}
+{% macro tool(name, path) %}
+<button type="button" class="sk-btn" data-tool="{{ name }}" aria-pressed="false" title="{{ t('sketch.' ~ name) }}" aria-label="{{ t('sketch.' ~ name) }}">
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ path | safe }}</svg></button>
+{% endmacro %}
+<div class="sketch" data-sketch hidden>
+  <div class="sk-bar" role="toolbar" aria-label="{{ t('sketch.tools') }}">
+    {{ tool('pencil', '<path d="M4 20l1-4L16 5l3 3L8 19z"/>') }}
+    {{ tool('brush', '<path d="M20 4L10 14"/><path d="M9 14c-3 0-3 3-5 5 3 1 7 1 7-3z" fill="currentColor"/>') }}
+    {{ tool('eraser', '<path d="M8 19L3 14 13 4l7 7-8 8z"/><path d="M8 9l7 7"/><path d="M12 19h8"/>') }}
+    {{ tool('line', '<path d="M5 19L19 5"/>') }}
+    {{ tool('arrow', '<path d="M5 19L19 5"/><path d="M11 5h8v8"/>') }}
+    {{ tool('rectangle', '<rect x="4" y="6" width="16" height="12"/>') }}
+    {{ tool('ellipse', '<ellipse cx="12" cy="12" rx="9" ry="6"/>') }}
+    {{ tool('fill', '<path d="M5 12l7-7 7 7-7 7z"/><path d="M12 5L9 2"/><path d="M21 15c1 2 1 4 0 4s-1-2 0-4z" fill="currentColor"/>') }}
+    {{ tool('text', '<path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/>') }}
+    <span class="sk-gap"></span>
+    {% for c in ('#111111', '#d92916', '#f5a623', '#ffe14d', '#0a8a3c', '#1865f2', '#9059ff', '#8b5a2b', '#ffffff') %}
+    <button type="button" class="sk-colour" data-colour="{{ c }}" aria-pressed="false" style="background:{{ c }}" title="{{ c }}" aria-label="{{ t('sketch.colour') }} {{ c }}"></button>
+    {% endfor %}
+    <input type="color" class="sk-custom" data-sketch-custom title="{{ t('sketch.custom') }}" aria-label="{{ t('sketch.custom') }}">
+    <span class="sk-gap"></span>
+    <label class="sk-width">{{ t('sketch.width') }}
+      <select data-sketch-width>{% for w in (2, 4, 8, 16) %}<option value="{{ w }}" {{ 'selected' if w == 4 }}>{{ w }}</option>{% endfor %}</select></label>
+    <span class="sk-gap"></span>
+    <button type="button" class="sk-btn" data-sketch-undo disabled title="{{ t('sketch.undo') }} (Ctrl+Z)" aria-label="{{ t('sketch.undo') }}">↶</button>
+    <button type="button" class="sk-btn" data-sketch-redo disabled title="{{ t('sketch.redo') }} (Ctrl+Y)" aria-label="{{ t('sketch.redo') }}">↷</button>
+    <button type="button" class="btn btn-sm btn-ghost" data-sketch-clear>{{ t('sketch.clear') }}</button>
+  </div>
+  <div class="sk-sheet" data-sketch-sheet>
+    <canvas data-sketch-base></canvas>
+    <canvas data-sketch-layer role="img" aria-label="{{ t('sketch.sheet') }}"></canvas>
+    <input type="text" class="sk-typing" data-sketch-typing maxlength="80" hidden aria-label="{{ t('sketch.text') }}">
+  </div>
+</div>

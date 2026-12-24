@@ -603,6 +603,8 @@ class ImageRequest(BaseModel):
     from_locale: str
     to_locale: str
     prompt: str = ""
+    sketch_kind: str = ""  # "over" the picture or on a "blank" sheet; see figure_edit
+    sketch: str = ""  # a PNG as a data URL
     model: str = ""  # a name from llm.image_models(); empty for the first
 
 
@@ -658,7 +660,12 @@ def generate_figure(
     if payload.mode == "translate" and len(locales) != 2:
         return fail("same", 400)
     prompt = payload.prompt.strip()
-    if payload.mode == "change" and not prompt:
+    sketch = None
+    if payload.mode == "change" and payload.sketch_kind:
+        sketch = figure_edit.read_sketch(payload.sketch)
+        if sketch is None or payload.sketch_kind not in ("over", "blank"):
+            return fail("sketch", 400)
+    if payload.mode == "change" and not prompt and sketch is None:
         return fail("no_prompt", 400)
     if len(prompt) > figure_edit.MAX_PROMPT:
         return fail("long_prompt", 400)
@@ -682,14 +689,13 @@ def generate_figure(
             labels = figure_edit.read_labels(
                 data, mime, payload.from_locale, payload.to_locale, prompt
             )
-        made = llm.edit_image(
-            figure_edit.build_prompt(
+        if sketch:
+            request = figure_edit.build_sketch_prompt(payload.sketch_kind, prompt)
+        else:
+            request = figure_edit.build_prompt(
                 payload.mode, payload.from_locale, payload.to_locale, prompt, labels
-            ),
-            data,
-            mime,
-            model,
-        )
+            )
+        made = llm.edit_image(request, data, mime, model, sketch)
     except llm.LLMError as exc:
         return fail(exc.reason, 502)
     return {"image": "data:image/png;base64," + base64.b64encode(made).decode(), "model": model.name}
