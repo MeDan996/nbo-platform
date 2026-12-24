@@ -17,10 +17,11 @@ from app.db import utcnow
 from app.models.analytics import TopicMastery
 from app.models.attempt import Attempt, AttemptAnswer
 from app.models.content import Question, Topic
-from app.models.enums import AttemptStatus, Difficulty, ExamMode, ExamStatus, QuestionStatus
+from app.models.enums import AttemptStatus, Difficulty, ExamMode, ExamStatus
 from app.models.exam import Exam, ExamQuestion, ExamSection
 from app.responses import redirect
 from app.services import exam_engine
+from app.services.practice_pool import OFFERED
 from app.services.slugs import unique_exam_slug
 from app.services.auth import require_user
 from app.templating import PageContext, get_context, templates
@@ -40,7 +41,7 @@ def practice_home(ctx: PageContext = Depends(get_context)):
     counts = dict(
         ctx.db.execute(
             select(Question.topic_id, func.count(Question.id))
-            .where(Question.status == QuestionStatus.APPROVED)
+            .where(OFFERED)
             .group_by(Question.topic_id)
         ).all()
     )
@@ -83,7 +84,7 @@ def _select_questions(
     weighted towards the difficulty band just above their current accuracy on
     the topic, which keeps practice challenging without being demoralising.
     """
-    stmt = select(Question).where(Question.status == QuestionStatus.APPROVED)
+    stmt = select(Question).where(OFFERED)
     if topic is not None:
         topic_ids = [topic.id] + [child.id for child in topic.children]
         stmt = stmt.where(Question.topic_id.in_(topic_ids))

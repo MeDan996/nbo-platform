@@ -5,6 +5,7 @@ import base64
 import re
 import secrets
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -40,7 +41,7 @@ from app.models.exam import Exam, ExamQuestion, ExamSection
 from app.models.media import MediaFile
 from app.models.security import AuditLog
 from app.responses import redirect
-from app.services import figure_edit, llm, translation
+from app.services import figure_edit, llm, practice_pool, translation
 from app.services.auth import require_author, require_reviewer
 from app.services.scoring import default_curve, expected_guessing_score, resolve_curve
 from app.services.slugs import unique_exam_slug
@@ -151,6 +152,7 @@ def question_bank(
     status: str = "",
     mine: str = "",
     templates_only: str = "",
+    practice: str = "",
 ):
     user = _staff(ctx)
     db = ctx.db
@@ -169,6 +171,8 @@ def question_bank(
             stmt = stmt.where(Question.topic_id == topic_row.id)
     if status:
         stmt = stmt.where(Question.status == status)
+    if practice in ("open", "closed"):
+        stmt = stmt.where(Question.open_for_practice.is_(practice == "open"))
     if templates_only:
         stmt = stmt.where(Question.is_official_ibo.is_(True))
     if q:
@@ -194,8 +198,46 @@ def question_bank(
         questions=questions,
         topics=topics,
         filters={"q": q, "topic": topic, "status": status, "mine": mine,
-                 "templates_only": templates_only},
+                 "templates_only": templates_only, "practice": practice},
+        can_review=user.can(Role.REVIEWER),
         statuses=list(QuestionStatus),
+    )
+
+
+@router.post("/practice-pool")
+def change_practice(
+    ctx: PageContext = Depends(get_context),
+    user=Depends(require_reviewer),
+    question: list[int] = Form([]),
+    action: str = Form(...),
+    back: str = Form(""),
+):
+    """Open or close the ticked questions for practice, then return to the same list."""
+    if action not in ("open", "close"):
+        raise HTTPException(status_code=400, detail="bad_request")
+    rows = list(ctx.db.scalars(select(Question).where(Question.id.in_(question[:500]))))
+    done = practice_pool.set_open(ctx.db, rows, action == "open", user, ctx.ip)
+    keep = [(k, v) for k, v in parse_qsl(back) if k in
+            ("q", "topic", "status", "mine", "templates_only", "practice")]
+    result = [("opened" if action == "open" else "closed", done), ("skipped", len(rows) - done)]
+    return redirect(ctx, f"/creative/questions?{urlencode(keep + result)}")
+
+
+@router.post("/questions/{question_id}/practice")
+def change_practice_of_one(
+    question_id: int,
+    ctx: PageContext = Depends(get_context),
+    user=Depends(require_reviewer),
+    action: str = Form(...),
+):
+    question = ctx.db.get(Question, question_id)
+    if question is None:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    if action not in ("open", "close"):
+        raise HTTPException(status_code=400, detail="bad_request")
+    done = practice_pool.set_open(ctx.db, [question], action == "open", user, ctx.ip)
+    return redirect(
+        ctx, f"/creative/questions/{question.id}?practice={action if done else 'refused'}"
     )
 
 
@@ -891,6 +933,7 @@ def review_queue(ctx: PageContext = Depends(get_context), user=Depends(require_r
         nav="creative",
         questions=questions,
         sent_locales={q.id: _review_locales(q) for q in questions},
+        on_exam=practice_pool.on_coming_exams(ctx.db, [q.id for q in questions]),
         warnings={q.id: question_warnings(q) for q in questions},
     )
 
@@ -902,6 +945,7 @@ def submit_review(
     user=Depends(require_reviewer),
     decision: str = Form(...),
     comment: str = Form(""),
+    open_for_practice: bool = Form(False),
 ):
     question = ctx.db.get(Question, question_id)
     if question is None:
@@ -928,6 +972,9 @@ def submit_review(
                 problems=problems,
             )
         question.status = QuestionStatus.APPROVED
+        # Approving does not open a question for practice unless the reviewer says so.
+        if not practice_pool.set_open(ctx.db, [question], open_for_practice, user, ctx.ip):
+            practice_pool.set_open(ctx.db, [question], False, user, ctx.ip)
     elif choice is ReviewDecision.REQUEST_CHANGES:
         question.status = QuestionStatus.CHANGES_REQUESTED
 

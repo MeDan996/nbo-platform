@@ -65,6 +65,11 @@
 {% endmacro %}
 
 
+{% macro practice_badge(question, t) %}
+{% if question.open_for_practice %}<span class="badge badge-blue">{{ t('practice.open') }}</span>{% endif %}
+{% endmacro %}
+
+
 {% macro severity_badge(severity, t) %}
 {% set cls = {'info':'badge-outline','low':'badge-blue','medium':'badge-gold',
               'high':'badge-red','critical':'badge-red'} %}

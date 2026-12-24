@@ -44,6 +44,12 @@
         <label>{{ t('creative.review_comment') }}</label>
         <input name="comment" placeholder="…">
       </div>
+      <label class="checkbox" style="margin:0;padding-bottom:10px">
+        <input type="checkbox" name="open_for_practice" value="1"
+               {{ 'disabled' if question.id in on_exam else 'checked' if question.open_for_practice }}>
+        <span>{{ t('practice.open_on_approval') }}
+          {% if question.id in on_exam %}<span class="text-small text-muted" style="display:block">{{ t('practice.on_exam') }}</span>{% endif %}</span>
+      </label>
       <button class="btn btn-success" name="decision" value="approve">{{ t('creative.approve') }}</button>
       <button class="btn btn-outline" name="decision" value="request_changes">{{ t('creative.request_changes') }}</button>
     </form>

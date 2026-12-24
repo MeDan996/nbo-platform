@@ -107,6 +107,12 @@ class Question(Base):
         index=True,
     )
 
+    # A reviewer lets students practise on it. Approval alone does not: the question may
+    # be waiting for an exam. See services/practice_pool.py.
+    open_for_practice: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+
     # The language versions the author sent for review, for example ["en"].
     # Empty on questions submitted before authors could choose.
     review_locales: Mapped[list | None] = mapped_column(JSON)

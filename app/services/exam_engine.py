@@ -187,6 +187,30 @@ def statement_order(attempt: Attempt, exam_question_id: int) -> list[int]:
     return []
 
 
+def _changes(old: dict, new: dict, qtype: QuestionType) -> dict:
+    """What differs between two responses, as {key: [before, after]}.
+
+    An empty box and one never touched are the same thing. For written answers only the
+    lengths are given.
+    """
+    choice = qtype in (QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI)
+
+    def value(response: dict, key: str):
+        found = response.get(key)
+        if choice:
+            return bool(found)
+        return None if found == "" else found
+
+    changed = {}
+    for key in {*old, *new}:
+        before, after = value(old, key), value(new, key)
+        if before != after:
+            if key == "text":
+                before, after = len(before or ""), len(after or "")
+            changed[str(key)] = [before, after]
+    return changed
+
+
 def save_answer(
     db: Session,
     attempt: Attempt,
@@ -221,23 +245,31 @@ def save_answer(
     else:
         cleaned = {k: v for k, v in response.items() if str(k) in valid_ids}
 
-    if cleaned != answer.response:
+    # The player also saves when a question is only left, to record the time.
+    changes = _changes(answer.response or {}, cleaned, qtype)
+    if changes:
         answer.revision_count += 1
-    answer.response = cleaned
-    answer.answered_at = utcnow()
+        answer.response = cleaned
+        answer.answered_at = utcnow()
     if seconds_spent is not None:
-        answer.seconds_spent = max(answer.seconds_spent, int(seconds_spent))
+        # The player sends the running total over all visits, so it can only grow, and
+        # it cannot be longer than the attempt has lasted.
+        started = attempt.started_at or utcnow()
+        lasted = int((utcnow() - started).total_seconds()) + 1
+        answer.seconds_spent = max(answer.seconds_spent, min(int(seconds_spent), lasted))
     if flagged is not None:
         answer.flagged_for_review = flagged
 
-    if ip:
+    if changes:
         anticheat.handle_event(
             db,
             attempt,
             EventKind.ANSWER_CHANGE,
-            {"exam_question_id": exam_question_id},
+            {"exam_question_id": exam_question_id, "changes": changes},
             ip,
         )
+    elif ip:
+        anticheat.check_network(db, attempt, ip)
     return answer
 
 
