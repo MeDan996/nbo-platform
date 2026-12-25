@@ -61,7 +61,9 @@ issue, test and migration figures are out of date.
   question bank.
 - Measures of each sitting (issue 82) and a timeline page for any student (part of 83) are in
   production since 25 Dec: Administration, an exam, "Students".
-- 477 tests pass, 2 are skipped. One migration head: `e2a3b4c5d6f7`.
+- The load test (issue 60) and the repair of the freeze it found (`app/gate.py`) are on `dev`
+  since 25 Dec. **Production still freezes for 30 s at about 40 requests at once.**
+- 500 tests pass, 2 are skipped. One migration head: `f3b4c5d6e7a8`.
 
 **Working on the next issues**
 

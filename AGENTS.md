@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (477 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (500 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -111,7 +111,10 @@ time zone (M8). Migration `b9d0e1f2a3c4`. **Attempts from before it have wrong t
 departures: do not use them to judge anyone or to set limits.** They have no events with a
 `client_ms`.
 
-Not done yet: a load test (issue #60).
+**Load test:** `python -m loadtest` ([docs/LOADTEST.md](docs/LOADTEST.md)). Run it after any change
+to exam taking and compare with [the baseline](docs/loadtest/2026-12-25-baseline.md): one process
+carries fewer than 1,000 students. `app/gate.py` lets in only as many requests as there are
+database connections; never open a second session inside a request.
 
 ### GOAL
 

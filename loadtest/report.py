@@ -30,7 +30,7 @@ def percentile(values: list[float], share: float) -> float:
 
 def merge(parts: list[dict]) -> dict:
     requests, waits = defaultdict(list), defaultdict(list)
-    outcomes, late, lost = Counter(), [], 0
+    outcomes, late, lost, unchecked = Counter(), [], 0, 0
     for part in parts:
         for kind, rows in part["requests"].items():
             requests[kind] += rows
@@ -39,7 +39,9 @@ def merge(parts: list[dict]) -> dict:
         outcomes.update(part["outcomes"])
         late += part["late"]
         lost += part["lost"]
-    return {"requests": requests, "waits": waits, "outcomes": outcomes, "late": late, "lost": lost}
+        unchecked += part["unchecked"]
+    return {"requests": requests, "waits": waits, "outcomes": outcomes, "late": late, "lost": lost,
+            "unchecked": unchecked}
 
 
 def summarise(parts: list[dict], students: int, imitated: int) -> dict:
@@ -67,9 +69,10 @@ def summarise(parts: list[dict], students: int, imitated: int) -> dict:
     safe = waits.get(SAFE, {}).get("p95")
     return {
         "students": students, "imitated": imitated, "requests": table, "waits": waits,
-        "outcomes": dict(data["outcomes"]), "lost_answers": data["lost"], "errors": errors,
+        "outcomes": dict(data["outcomes"]), "lost_answers": data["lost"],
+        "unchecked": data["unchecked"], "errors": errors,
         "tester_late_p95": round(percentile(data["late"], 0.95), 3),
-        "passed": submitted == imitated and data["lost"] == 0 and errors == 0
+        "passed": submitted == imitated and data["lost"] == 0 and data["unchecked"] == 0 and errors == 0
         and safe is not None and safe < 1,
     }
 
@@ -88,7 +91,8 @@ def as_text(result: dict, about: str) -> str:
     lines += [f"| {what} | {w['median']} | {w['p95']} | {w['worst']} |" for what, w in result["waits"].items()]
     lines += ["", f"- Imitated students: {result['imitated']:,}. "
               + "; ".join(f"{k}: {v}" for k, v in sorted(result["outcomes"].items())) + ".",
-              f"- Answers lost: {result['lost_answers']}."]
+              f"- Answers lost: {result['lost_answers']}."
+              + (f" Students whose answers could not be checked: {result['unchecked']}." if result["unchecked"] else "")]
     if result["tester_late_p95"] > 0.1:
         lines.append(f"- **The tester itself was overloaded** (it ran {result['tester_late_p95']} s late). The "
                      "waiting times are too pessimistic: use more processes or another machine.")

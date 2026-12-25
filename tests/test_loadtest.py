@@ -62,16 +62,25 @@ def test_a_lost_answer_is_noticed(stored, lost):
     assert (s.outcome, s.lost) == ("submitted", lost)
 
 
-def _part(took=0.1, problem=None, lost=0, outcome="submitted"):
+def test_not_being_able_to_check_is_not_a_loss(monkeypatch):
+    from loadtest import student as module
+
+    monkeypatch.setattr(module, "GIVE_UP", 0.05)
+    s = student(lambda request: httpx.Response(200 if request.method == "POST" else 503))
+    assert (s.outcome, s.lost, s.checked) == ("submitted", 0, False)
+
+
+def _part(took=0.1, problem=None, lost=0, outcome="submitted", unchecked=0):
     log = Log()
     log.request("save answer", took, problem)
     log.waited("from an answer to it being safe", took)
     return {"requests": dict(log.requests), "waits": dict(log.waits), "late": [0.0],
-            "outcomes": {outcome: 1}, "lost": lost}
+            "outcomes": {outcome: 1}, "lost": lost, "unchecked": unchecked}
 
 
 @pytest.mark.parametrize("bad, passed", [
     ({}, True), ({"took": 1.5}, False), ({"problem": "503"}, False), ({"lost": 1}, False),
+    ({"unchecked": 1}, False),
     ({"outcome": "did not submit"}, False),
 ])
 def test_when_a_round_has_passed(bad, passed):

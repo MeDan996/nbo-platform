@@ -40,7 +40,8 @@ async def _crowd(url: str, numbers: range, plan: Plan, warm_up: float) -> dict:
             await asyncio.sleep(0.2)
             log.late.append(time.perf_counter() - due)
 
-    limits = httpx.Limits(max_connections=2000, max_keepalive_connections=2000)
+    limits = httpx.Limits(max_connections=2000, max_keepalive_connections=2000,
+                          keepalive_expiry=3)  # the server closes idle ones after 5 s
     # Cookies are kept by each student, not by the shared client.
     async with httpx.AsyncClient(base_url=url, timeout=60, limits=limits, follow_redirects=False) as client:
         client.cookies.jar.set_policy(_NoCookies())
@@ -53,7 +54,8 @@ async def _crowd(url: str, numbers: range, plan: Plan, warm_up: float) -> dict:
         for s, end in zip(students, ends)
     )
     return {"requests": dict(log.requests), "waits": dict(log.waits), "late": log.late,
-            "outcomes": outcomes, "lost": sum(s.lost for s in students)}
+            "outcomes": outcomes, "lost": sum(s.lost for s in students),
+            "unchecked": sum(s.outcome == "submitted" and not s.checked for s in students)}
 
 
 def run_crowd(args) -> dict:

@@ -42,6 +42,7 @@ class Student:
         self.answers: dict[str, dict] = {}
         self.outcome = "did not get in"
         self.lost = 0
+        self.checked = False
 
     # --- Requests ----------------------------------------------------------- #
     async def ask(self, kind: str, method: str, path: str, **kwargs) -> httpx.Response:
@@ -145,7 +146,10 @@ class Student:
         self.outcome = "submitted"
         # What does the server have? Every answer the student gave has to be there.
         state = await self.insist("other page", "GET", f"{self.base}/state")
-        stored = state.json()["answers"] if state is not None else {}
+        if state is None:
+            return  # nobody knows; that is not the same as lost
+        self.checked = True
+        stored = state.json()["answers"]
         for eq, given in self.answers.items():
             response = (stored.get(eq) or {}).get("response") or {}
             self.lost += sum(response.get(s) is not v for s, v in given.items() if v is not None)
