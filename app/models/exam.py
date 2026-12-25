@@ -13,8 +13,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
+    select,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, object_session, relationship
 
 from app.db import Base, EnumType, UtcDateTime, utcnow
 from app.models.enums import ExamMode, ExamStatus
@@ -99,13 +101,24 @@ class Exam(Base):
         merged.update(self.anticheat_policy or {})
         return merged.get(key, default)
 
+    def _on_paper(self) -> tuple[int, float]:
+        """Number of questions and points, without loading the questions to count them."""
+        session = object_session(self)
+        if "questions" in self.__dict__ or session is None or self.id is None:
+            return len(self.questions), sum(eq.points for eq in self.questions) or 0.0
+        count, points = session.execute(
+            select(func.count(ExamQuestion.id), func.sum(ExamQuestion.points))
+            .where(ExamQuestion.exam_id == self.id)
+        ).one()
+        return count, float(points or 0.0)
+
     @property
     def total_points(self) -> float:
-        return sum(eq.points for eq in self.questions) or 0.0
+        return self._on_paper()[1]
 
     @property
     def question_count(self) -> int:
-        return len(self.questions)
+        return self._on_paper()[0]
 
     def is_open_at(self, when: datetime | None = None) -> bool:
         when = when or utcnow()

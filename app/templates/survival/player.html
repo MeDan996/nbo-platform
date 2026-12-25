@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% from "_macros.html" import question_figures %}
 {% block title %}{{ exam.localized_title(locale) }}{% endblock %}
 {% block body_class %}exam-mode{% endblock %}
 
@@ -47,118 +46,19 @@
 
   <div class="exam-layout">
     <div>
-      {% for item in questions %}
-      {% set q = item.question %}
-      {% set tr = q.tr(locale) %}
-      <article class="question-card" hidden
-               data-question-card
-               data-index="{{ item.index }}"
-               data-exam-question-id="{{ item.exam_question.id }}"
-               data-question-type="{{ q.question_type }}"
-               data-seconds="{{ item.answer.seconds_spent }}"
-               data-flagged="{{ '1' if item.answer.flagged_for_review else '0' }}">
-
-        <header class="question-head">
-          <span class="question-number">{{ t('survival.question_n', n=item.index, total=questions|length) }}</span>
-          {% if item.section %}
-            <span class="badge badge-blue">{{ item.section.localized_title(locale) }}</span>
-          {% endif %}
-          <span class="badge badge-outline">{{ item.answer.max_points | points }} {{ t('survival.points') | lower }}</span>
-          <span class="spacer"></span>
-          <button type="button" class="btn btn-sm btn-outline" data-flag
-                  aria-pressed="{{ 'true' if item.answer.flagged_for_review else 'false' }}">
-            ⚑ {{ t('survival.mark_review') }}
-          </button>
-        </header>
-
-        <div class="question-body">
-          {% if tr and tr.title %}<h3>{{ tr.title }}</h3>{% endif %}
-          {{ (tr.stem if tr else '') | md | safe }}
-          {% if tr and tr.instructions %}
-            <div class="panel panel-info" style="margin-top:14px">{{ tr.instructions | md | safe }}</div>
-          {% endif %}
-        </div>
-
-        {{ question_figures(q.figures, q.display_locale(locale) or locale) }}
-
-        {% if q.question_type in ('tf_block',) %}
-          <div class="panel" style="margin:0 24px 8px;font-size:13.5px;color:var(--muted)">
-            {{ t('survival.tf_hint') }}
-          </div>
-          <div class="statements">
-            {% for statement in item.statements %}
-            {% set given = item.answer.response.get(statement.id | string) %}
-            <div class="statement {{ 'is-answered' if given is not none }}"
-                 data-statement data-statement-id="{{ statement.id }}">
-              <div class="st-label">{{ 'ABCDEFGH'[loop.index0] }}</div>
-              <div class="st-text">{{ statement.text(locale) | md | safe }}</div>
-              <div class="tf-group">
-                <button type="button" class="tf-btn" data-value="true"
-                        aria-pressed="{{ 'true' if given is true else 'false' }}">
-                  {{ t('survival.true') }}
-                </button>
-                <button type="button" class="tf-btn" data-value="false"
-                        aria-pressed="{{ 'true' if given is false else 'false' }}">
-                  {{ t('survival.false') }}
-                </button>
-                <button type="button" class="tf-clear">{{ t('survival.clear') }}</button>
-              </div>
-            </div>
-            {% endfor %}
-          </div>
-
-        {% elif q.question_type in ('mcq_single', 'mcq_multi') %}
-          <div class="choices">
-            {% for statement in item.statements %}
-            {% set chosen = item.answer.response.get(statement.id | string) %}
-            <label class="choice {{ 'is-selected' if chosen }}">
-              <input type="{{ 'radio' if q.question_type == 'mcq_single' else 'checkbox' }}"
-                     name="q{{ item.exam_question.id }}"
-                     data-choice data-statement-id="{{ statement.id }}"
-                     {{ 'checked' if chosen }}>
-              <span>{{ statement.text(locale) | md | safe }}</span>
-            </label>
-            {% endfor %}
-          </div>
-
-        {% elif q.question_type == 'numeric' %}
-          <div class="statements">
-            <input type="number" step="any" data-numeric
-                   value="{{ item.answer.response.get('value') if item.answer.response.get('value') is not none else '' }}"
-                   placeholder="0.00" style="max-width:240px">
-            {% if q.answer_spec and q.answer_spec.get('unit') %}
-              <span class="text-muted">{{ q.answer_spec.get('unit') }}</span>
-            {% endif %}
-          </div>
-
-        {% else %}
-          <div class="statements">
-            <textarea data-text rows="8"
-                      placeholder="…">{{ item.answer.response.get('text') or '' }}</textarea>
-          </div>
-        {% endif %}
-
-        <footer class="exam-footer">
-          <button type="button" class="btn btn-outline" data-nav-prev>← {{ t('survival.previous') }}</button>
-          <span class="spacer"></span>
-          <button type="button" class="btn btn-primary" data-nav-next>{{ t('survival.next') }} →</button>
-        </footer>
-      </article>
-      {% endfor %}
+      <div id="exam-cards"></div>
+      <div class="card" id="exam-loading" role="status">
+        <b id="exam-loading-text">{{ t('survival.loading') }}</b>
+        <p class="text-muted" id="exam-loading-hint" hidden>{{ t('survival.loading_slow') }}</p>
+      </div>
+      <noscript><div class="flash flash-error">{{ t('survival.needs_script') }}</div></noscript>
     </div>
 
     <aside>
       <div class="card">
         <div class="text-small text-muted" style="font-weight:700;text-transform:uppercase;
              letter-spacing:.04em;margin-bottom:10px">{{ t('survival.questions') }}</div>
-        <div class="qgrid">
-          {% for item in questions %}
-          <button type="button" data-grid-btn
-                  class="{{ 'flagged' if item.answer.flagged_for_review }}"
-                  aria-label="{{ t('survival.question_n', n=item.index, total=questions|length) }}">
-            {{ item.index }}
-          </button>
-          {% endfor %}
+        <div class="qgrid" id="exam-grid" data-label="{{ t('survival.question_n', n='{n}', total='{total}') }}">
         </div>
         <hr class="divider" style="margin:16px 0 12px">
         <div class="legend">
@@ -209,5 +109,8 @@
 {% endblock %}
 
 {% block scripts %}
+<script type="application/json" id="exam-data">{{ data | tojson }}</script>
+{# exam.js first: it only defines the player, which exam-paper.js starts. #}
 <script src="{{ asset('static/js/exam.js') }}" defer></script>
+<script src="{{ asset('static/js/exam-paper.js') }}" defer></script>
 {% endblock %}

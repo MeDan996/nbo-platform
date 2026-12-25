@@ -22,7 +22,7 @@ from app.models.content import Question, Statement
 from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus, QuestionType
 from app.models.exam import Exam, ExamQuestion
 from app.models.user import User
-from app.services import anticheat, stats
+from app.services import anticheat, paper, stats
 from app.services.rating import Competitor, compute_ratings
 from app.services.scoring import grade_answer
 
@@ -34,7 +34,7 @@ class ExamEngineError(RuntimeError):
 # --------------------------------------------------------------------------- #
 # Starting
 # --------------------------------------------------------------------------- #
-def _build_question_order(exam: Exam, seed: int) -> list[dict]:
+def _build_question_order(exam: Exam, entries: list[paper.Entry], seed: int) -> list[dict]:
     """Freeze this participant's paper.
 
     Shuffling is per-participant but deterministic from a stored seed, so a
@@ -43,30 +43,27 @@ def _build_question_order(exam: Exam, seed: int) -> list[dict]:
     statements stay where the author put them.
     """
     rng = random.Random(seed)
-    exam_questions = sorted(exam.questions, key=lambda eq: eq.order)
-
     if exam.shuffle_questions:
         # Shuffle within each section so topic blocks stay together, as on the
         # real paper where questions are grouped by subject.
-        grouped: dict[int | None, list[ExamQuestion]] = {}
-        for eq in exam_questions:
-            grouped.setdefault(eq.section_id, []).append(eq)
-        exam_questions = []
+        grouped: dict[int | None, list[paper.Entry]] = {}
+        for entry in entries:
+            grouped.setdefault(entry.section_id, []).append(entry)
+        entries = []
         for section_id in sorted(grouped, key=lambda s: (s is None, s or 0)):
             block = grouped[section_id]
             rng.shuffle(block)
-            exam_questions.extend(block)
+            entries.extend(block)
 
     order: list[dict] = []
-    for eq in exam_questions:
-        statements = list(eq.question.statements)
-        ids = [s.id for s in statements]
-        if exam.shuffle_statements and len(statements) > 1:
-            movable = [s.id for s in statements if not s.pin_position]
+    for entry in entries:
+        ids = [sid for sid, _ in entry.statements]
+        if exam.shuffle_statements and len(ids) > 1:
+            movable = [sid for sid, pinned in entry.statements if not pinned]
             rng.shuffle(movable)
             moved = iter(movable)
-            ids = [s.id if s.pin_position else next(moved) for s in statements]
-        order.append({"eq": eq.id, "statements": ids})
+            ids = [sid if pinned else next(moved) for sid, pinned in entry.statements]
+        order.append({"eq": entry.eq, "statements": ids})
     return order
 
 
@@ -83,6 +80,8 @@ def start_attempt(
 ) -> Attempt:
     """Create a new attempt, or return the live one if the participant already
     has a sitting in progress."""
+    # Pressing Start twice must not make two sittings: the second waits here for the first.
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
     live = db.scalars(
         select(Attempt).where(
             Attempt.exam_id == exam.id,
@@ -112,6 +111,7 @@ def start_attempt(
         # exactly as arriving late to the hall would.
         deadline = min(deadline, exam.closes_at)
 
+    entries = paper.outline(db, exam)
     attempt = Attempt(
         exam_id=exam.id,
         user_id=user.id,
@@ -126,31 +126,32 @@ def start_attempt(
         user_agent=(user_agent or "")[:400] or None,
         screen=screen,
         timezone_offset=timezone_offset,
-        max_score=exam.total_points,
+        max_score=sum(entry.points for entry in entries) or 0.0,
     )
     db.add(attempt)
     db.flush()
 
-    attempt.question_order = _build_question_order(exam, seed=attempt.id * 7919 + user.id)
-
-    # Pre-create answer rows so autosave is a plain update and the question grid
-    # has something to render from on the very first paint.
-    for entry in attempt.question_order:
-        exam_question = db.get(ExamQuestion, entry["eq"])
-        if exam_question is None:
-            continue
-        db.add(
-            AttemptAnswer(
-                attempt_id=attempt.id,
-                exam_question_id=exam_question.id,
-                question_id=exam_question.question_id,
-                response={},
-                max_points=exam_question.points,
-                statement_count=len(exam_question.question.statements),
-            )
-        )
-
+    attempt.question_order = _build_question_order(exam, entries, seed=attempt.id * 7919 + user.id)
     db.flush()
+
+    # Pre-create answer rows so autosave is a plain update.
+    by_eq = {entry.eq: entry for entry in entries}
+    if entries:
+        db.execute(
+            insert(AttemptAnswer),
+            [
+                {
+                    "attempt_id": attempt.id,
+                    "exam_question_id": eq,
+                    "question_id": by_eq[eq].question_id,
+                    "response": {},
+                    "max_points": by_eq[eq].points,
+                    "statement_count": len(by_eq[eq].statements),
+                }
+                for eq in (o["eq"] for o in attempt.question_order)
+            ],
+        )
+    db.expire(attempt, ["answers"])
     anticheat.handle_event(db, attempt, EventKind.ATTEMPT_START, {"exam_id": exam.id}, ip)
     return attempt
 

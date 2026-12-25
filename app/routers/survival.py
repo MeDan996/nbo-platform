@@ -1,11 +1,12 @@
 """Survival mode: sitting exams, autosaving, submitting, results and standings."""
 from __future__ import annotations
 
+import gzip
 import json
 from collections import defaultdict
 
 from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
 
 from app.db import utcnow
@@ -165,33 +166,30 @@ def player(attempt_id: int, ctx: PageContext = Depends(get_context)):
     if attempt.status is not AttemptStatus.IN_PROGRESS:
         return redirect(ctx, f"/survival/attempt/{attempt.id}/result")
 
-    answers = exam_engine.ordered_answers(ctx.db, attempt)
-    questions = []
-    for index, answer in enumerate(answers, start=1):
-        exam_question = answer.exam_question
-        question = exam_question.question
-        order = exam_engine.statement_order(attempt, exam_question.id)
-        by_id = {s.id: s for s in question.statements}
-        statements = [by_id[sid] for sid in order if sid in by_id] or list(question.statements)
-        questions.append(
+    exam = attempt.exam
+    given = {a.exam_question_id: a for a in attempt.answers}
+    data = {
+        "paper": f"/survival/attempt/{attempt.id}/paper?lang={ctx.locale}",
+        "order": [
             {
-                "index": index,
-                "answer": answer,
-                "exam_question": exam_question,
-                "question": question,
-                "statements": statements,
-                "section": exam_question.section,
+                "eq": entry["eq"],
+                "statements": entry.get("statements", []),
+                "response": given[entry["eq"]].response or {},
+                "flagged": given[entry["eq"]].flagged_for_review,
+                "seconds": given[entry["eq"]].seconds_spent,
             }
-        )
-
+            for entry in attempt.question_order or []
+            if entry["eq"] in given
+        ],
+    }
     response = templates.page(
         ctx,
         "survival/player.html",
         nav="",
         body_class="exam-mode",
         attempt=attempt,
-        exam=attempt.exam,
-        questions=questions,
+        exam=exam,
+        data=data,
         progress=exam_engine.attempt_progress(attempt),
         seconds_remaining=attempt.seconds_remaining(utcnow()),
         elapsed_ms=telemetry.elapsed_ms(attempt),
@@ -200,6 +198,22 @@ def player(attempt_id: int, ctx: PageContext = Depends(get_context)):
     # An old copy from the browser's cache would show, and could save, old answers.
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@router.get("/attempt/{attempt_id}/paper")
+def questions(request: Request, attempt_id: int, ctx: PageContext = Depends(get_context)):
+    """The questions, for one student who has started. There is no other way to get them, and
+    nothing on the way may keep a copy."""
+    attempt = _get_attempt(ctx, attempt_id)
+    if attempt.status is not AttemptStatus.IN_PROGRESS:
+        raise HTTPException(status_code=409, detail="attempt_not_live")
+    body = paper.questions(ctx.db, attempt.exam, ctx.locale)
+    headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        headers["Content-Encoding"] = "gzip"
+    else:
+        body = gzip.decompress(body)
+    return Response(body, media_type="application/json", headers=headers)
 
 
 @router.post("/attempt/{attempt_id}/answer")

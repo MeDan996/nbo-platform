@@ -16,8 +16,7 @@ import httpx
 
 from loadtest import PASSWORD, SLUG
 
-QUESTION = re.compile(r'data-exam-question-id="(\d+)"')
-STATEMENT = re.compile(r'data-statement data-statement-id="(\d+)"')
+DATA = re.compile(r'<script type="application/json" id="exam-data">(.*?)</script>', re.S)
 GIVE_UP = 180  # seconds a student keeps trying to do one thing
 
 
@@ -96,12 +95,12 @@ class Student:
         page = await self.insist("exam page", "GET", self.base)
         if page is None:
             return
+        data = json.loads(DATA.search(page.text).group(1))
+        if await self.insist("questions", "GET", data["paper"]) is None:
+            return
         self.log.waited("from pressing Start to seeing the exam", time.perf_counter() - began)
         self.origin = time.perf_counter()
-        questions = [
-            (QUESTION.search(card).group(1), STATEMENT.findall(card))
-            for card in page.text.split("data-question-card\n")[1:]
-        ]
+        questions = [(str(q["eq"]), [str(s) for s in q["statements"]]) for q in data["order"]]
         if not questions or not all(ids for _, ids in questions):
             self.outcome = "could not read the exam page"
             return

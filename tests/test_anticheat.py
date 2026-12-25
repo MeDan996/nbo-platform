@@ -19,7 +19,7 @@ import pytest
 from app.db import utcnow
 from app.models.attempt import Attempt
 from app.models.enums import AttemptStatus, EventKind, ExamMode, FlagSeverity
-from app.models.security import CheatFlag, ExamAccessGrant, IpRecord
+from app.models.security import CheatFlag, ExamAccessGrant, IpRecord, UserIpLink
 from app.models.user import School
 from app.services import anticheat
 from app.services.anticheat import (
@@ -265,3 +265,17 @@ def test_similarity_index_falls_as_answers_diverge():
     assert stats["errors_in_common"] == 4
     assert stats["differences"] == 6
     assert stats["index"] < 1.0  # below the investigate-by-hand threshold
+
+
+def test_an_address_and_a_phone_model_count_their_people(db):
+    """Written so that a class can sign in at the same moment (see docs/loadtest)."""
+    first, second = make_user(db, "first"), make_user(db, "second")
+    for user in (first, second, first):
+        ip = anticheat.touch_ip(db, "212.42.100.7", user)
+        device = anticheat.touch_device(db, "one-model", user)
+        db.commit()
+    assert (ip.login_count, ip.distinct_user_count, ip.registration_count) == (3, 2, 0)
+    assert device.distinct_user_count == 2
+    link = db.query(UserIpLink).filter_by(user_id=first.id).one()
+    assert link.use_count == 2 and db.query(UserIpLink).count() == 2
+    assert anticheat.touch_ip(db, "212.42.100.7", None, is_registration=True).registration_count == 1

@@ -212,7 +212,8 @@ def test_full_exam_flow(client, db):
 
     player = client.get(f"/survival/attempt/{attempt_id}")
     assert player.status_code == 200
-    assert 'data-question-card' in player.text
+    assert 'id="exam-data"' in player.text
+    assert len(client.get(f"/survival/attempt/{attempt_id}/paper").json()["questions"]) == 3
 
     attempt = db.get(Attempt, attempt_id)
     for answer in attempt.answers:

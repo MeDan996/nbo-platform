@@ -17,7 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -41,32 +42,50 @@ from app.services.auth import ip_in_cidrs, is_private_ip
 # --------------------------------------------------------------------------- #
 # Identity bookkeeping
 # --------------------------------------------------------------------------- #
+def _add_if_new(db: Session, model, **values) -> bool:
+    """Insert a row unless its unique key exists. True if it was new.
+
+    A class signs in at the same moment from one address, so looking first and inserting
+    then is not enough: all look before the first has inserted.
+    """
+    dialect = postgresql if db.get_bind().dialect.name == "postgresql" else sqlite
+    db.flush()
+    return bool(db.execute(dialect.insert(model).values(**values).on_conflict_do_nothing()).rowcount)
+
+
+def _seen(db: Session, model, key: str, value: str, now: datetime, **counts) -> object:
+    """The record of an address or device, brought up to date. The database adds up the
+    counts, so that none is lost between people who come at the same moment."""
+    column = getattr(model, key)
+    _add_if_new(db, model, **{key: value}, first_seen=now, last_seen=now)
+    db.execute(
+        update(model)
+        .where(column == value)
+        .values(last_seen=now, **{name: getattr(model, name) + n for name, n in counts.items()})
+        .execution_options(synchronize_session=False)
+    )
+    return db.scalars(
+        select(model).where(column == value).execution_options(populate_existing=True)
+    ).one()
+
+
 def touch_ip(db: Session, ip: str, user: User | None = None, is_registration: bool = False) -> IpRecord:
     """Record that we have seen this address, and keep its account count current."""
-    record = db.scalars(select(IpRecord).where(IpRecord.ip_address == ip)).first()
     now = utcnow()
-    if record is None:
-        record = IpRecord(ip_address=ip, first_seen=now, last_seen=now)
-        db.add(record)
-        db.flush()
-    record.last_seen = now
-    record.login_count += 1
-    if is_registration:
-        record.registration_count += 1
-
-    if user is not None:
-        link = db.scalars(
-            select(UserIpLink).where(
-                UserIpLink.user_id == user.id, UserIpLink.ip_address == ip
-            )
-        ).first()
-        if link is None:
-            db.add(UserIpLink(user_id=user.id, ip_address=ip, first_seen=now, last_seen=now))
-            db.flush()
-            record.distinct_user_count = _count_users_for_ip(db, ip)
-        else:
-            link.last_seen = now
-            link.use_count += 1
+    new = user is not None and _add_if_new(
+        db, UserIpLink, user_id=user.id, ip_address=ip, first_seen=now, last_seen=now
+    )
+    record = _seen(
+        db, IpRecord, "ip_address", ip, now,
+        login_count=1, registration_count=int(is_registration), distinct_user_count=int(new),
+    )
+    if user is not None and not new:
+        db.execute(
+            update(UserIpLink)
+            .where(UserIpLink.user_id == user.id, UserIpLink.ip_address == ip)
+            .values(last_seen=now, use_count=UserIpLink.use_count + 1)
+            .execution_options(synchronize_session=False)
+        )
 
     # An address inside a verified school's declared range is trusted by default.
     if not record.is_allowlisted and record.school_id is None:
@@ -80,44 +99,23 @@ def touch_ip(db: Session, ip: str, user: User | None = None, is_registration: bo
 def touch_device(
     db: Session, fingerprint: str, user: User | None = None, components: dict | None = None
 ) -> DeviceRecord:
-    record = db.scalars(
-        select(DeviceRecord).where(DeviceRecord.fingerprint == fingerprint)
-    ).first()
     now = utcnow()
-    if record is None:
-        record = DeviceRecord(
-            fingerprint=fingerprint, components=components or {}, first_seen=now, last_seen=now
-        )
-        db.add(record)
-        db.flush()
-    record.last_seen = now
+    new = user is not None and _add_if_new(
+        db, UserDeviceLink, user_id=user.id, fingerprint=fingerprint, first_seen=now, last_seen=now
+    )
+    record = _seen(
+        db, DeviceRecord, "fingerprint", fingerprint, now, distinct_user_count=int(new)
+    )
     if components:
         record.components = components
-
-    if user is not None:
-        link = db.scalars(
-            select(UserDeviceLink).where(
-                UserDeviceLink.user_id == user.id, UserDeviceLink.fingerprint == fingerprint
-            )
-        ).first()
-        if link is None:
-            db.add(
-                UserDeviceLink(
-                    user_id=user.id, fingerprint=fingerprint, first_seen=now, last_seen=now
-                )
-            )
-            db.flush()
-            record.distinct_user_count = _count_users_for_device(db, fingerprint)
-        else:
-            link.last_seen = now
-            link.use_count += 1
+    if user is not None and not new:
+        db.execute(
+            update(UserDeviceLink)
+            .where(UserDeviceLink.user_id == user.id, UserDeviceLink.fingerprint == fingerprint)
+            .values(last_seen=now, use_count=UserDeviceLink.use_count + 1)
+            .execution_options(synchronize_session=False)
+        )
     return record
-
-
-def _count_users_for_ip(db: Session, ip: str) -> int:
-    return int(
-        db.scalar(select(func.count(UserIpLink.id)).where(UserIpLink.ip_address == ip)) or 0
-    )
 
 
 def _count_users_for_device(db: Session, fingerprint: str) -> int:
