@@ -17,7 +17,6 @@ import httpx
 from loadtest import PASSWORD, SLUG
 
 DATA = re.compile(r'<script type="application/json" id="exam-data">(.*?)</script>', re.S)
-AHEAD = re.compile(r'fetch\("(/survival/paper/\w+)"\)')
 GIVE_UP = 180  # seconds a student keeps trying to do one thing
 
 
@@ -84,12 +83,7 @@ class Student:
         if not await self.insist("sign in", "POST", "/auth/login",
                                  data={"login": self.name, "password": PASSWORD, "next": "/survival"}):
             return
-        waiting = await self.insist("other page", "GET", f"/survival/{SLUG}")
-        # The browser keeps the locked paper, so it is fetched once: while waiting.
-        kept = AHEAD.search(waiting.text) if waiting is not None else None
-        if kept:
-            await self.pause(rng.uniform(0, 60))
-            await self.insist("paper file", "GET", kept.group(1))
+        await self.insist("other page", "GET", f"/survival/{SLUG}")
         await asyncio.sleep(max(0.0, plan.starts_at - time.perf_counter()))
         await self.pause(rng.uniform(0, plan.rush))
 
@@ -102,8 +96,8 @@ class Student:
         if page is None:
             return
         data = json.loads(DATA.search(page.text).group(1))
-        if not kept or kept.group(1) != data["file"]:
-            await self.insist("paper file", "GET", data["file"] or data["plain"])
+        if await self.insist("questions", "GET", data["paper"]) is None:
+            return
         self.log.waited("from pressing Start to seeing the exam", time.perf_counter() - began)
         self.origin = time.perf_counter()
         questions = [(str(q["eq"]), [str(s) for s in q["statements"]]) for q in data["order"]]

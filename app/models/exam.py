@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
-    LargeBinary,
     Boolean,
     Float,
     ForeignKey,
@@ -203,17 +202,3 @@ class ExamEnrollment(Base):
 
     exam: Mapped[Exam] = relationship(back_populates="enrollments")
     user: Mapped["User"] = relationship()
-
-
-class ExamPaper(Base):
-    """The locked file with the questions of an exam in one language, see services/paper.py.
-
-    A corrected paper is another file. Old ones stay: somebody may be on the way to one.
-    """
-
-    __tablename__ = "exam_papers"
-
-    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id", ondelete="CASCADE"), index=True)
-    locale: Mapped[str] = mapped_column(String(5))
-    name: Mapped[str] = mapped_column(String(40), unique=True, index=True)
-    data: Mapped[bytes] = mapped_column(LargeBinary)

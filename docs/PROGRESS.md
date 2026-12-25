@@ -65,11 +65,11 @@ issue, test and migration figures are out of date.
   since 25 Dec.
 - Background marking (issue 62) is in production since 25 Dec.
 - Closing exams in the background and stored figures (issue 63) are in production since 25 Dec.
-- The locked exam paper (issue 64) is on `dev` since 25 Dec, with a repair of signing in: a class
-  that signed in at the same moment from a new address got error pages.
-- **To do in Railway:** switch on the CDN for the web service, so that papers and figures come
-  from it.
-- 543 tests pass, 2 are skipped. One migration head: `c6e7f8a9b0d1`.
+- The exam paper prepared once (issue 64) is on `dev` since 26 Dec, with a repair of signing in:
+  a class that signed in at the same moment from a new address got error pages. A first version
+  let students download a locked paper while they waited; the owner did not want that, and it
+  was removed before it reached production.
+- 539 tests pass, 2 are skipped. One migration head: `d7f8a9b0c1e2`.
 
 **Working on the next issues**
 

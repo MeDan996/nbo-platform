@@ -1,19 +1,15 @@
-"""The paper of an exam: one file for everybody, locked, and without the key."""
+"""The paper of an exam: prepared once, only for students who have started, without the key."""
 from __future__ import annotations
 
 import json
 import re
-from datetime import timedelta
 
 import pytest
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import event
 
-from app.db import utcnow
 from app.models.attempt import Attempt
 from app.models.enums import ExamMode, ExamStatus, QuestionType, Role
-from app.models.exam import ExamPaper, ExamQuestion
+from app.models.exam import ExamQuestion
 from app.services import exam_engine, paper
 from tests.conftest import make_exam, make_question, make_topic, make_user, sign_in
 
@@ -40,17 +36,13 @@ def open_player(client, user):
     return page, json.loads(found.group(1))
 
 
-def unlock(content: bytes, key: str) -> dict:
-    return json.loads(AESGCM(bytes.fromhex(key)).decrypt(content[:12], content[12:], None))
-
-
 # --- Secrecy ---------------------------------------------------------------- #
 def test_the_exam_never_tells_what_is_right(client, db, exam):
     """Turning every key round must not change a single byte of what a student gets."""
     user = make_user(db)
     page, data = open_player(client, user)
-    before = (unlock(client.get(data["file"]).content, data["key"]), client.get(data["plain"]).text)
-    assert "Secret stem 0" in before[1]
+    before = client.get(data["paper"]).text
+    assert "Secret stem 0" in before
 
     for eq in exam.questions:
         eq.question.answer_spec = {"value": 1, "unit": "mm"} if eq.question.answer_spec else None
@@ -60,101 +52,74 @@ def test_the_exam_never_tells_what_is_right(client, db, exam):
                 tr.explanation = "Turned round"
     db.commit()
     paper.forget()
-    _, again = open_player(client, user)
-    assert again["file"] == data["file"]
-    assert client.get(data["plain"]).text == before[1]
-    for text in (page.text, before[1], json.dumps(before[0])):
+    assert client.get(data["paper"]).text == before
+    for text in (page.text, before):
         for word in ("is_true", "Because", "98765", "mitochondrion"):
             assert word not in text
 
 
-def test_the_file_is_locked_until_the_start(client, db, exam):
-    name = paper.locked(db, exam, "en")
-    content = client.get(f"/survival/paper/{name}").content
-    assert b"Secret" not in content and b"stem" not in content
-    with pytest.raises(InvalidTag):
-        unlock(content, "00" * 32)
-
-    # Neither the page before the start nor another student's attempt gives the key.
+def test_nobody_gets_the_questions_before_starting(client, db, exam):
+    exam.status = ExamStatus.DRAFT
+    db.commit()
+    sign_in(client, make_user(db, "boss", role=Role.ADMIN))
+    client.post(f"/creative/exams/{exam.id}/publish")  # prepares them in every language
     one, two = make_user(db, "one"), make_user(db, "two")
     _, data = open_player(client, one)
     attempt = db.query(Attempt).filter_by(user_id=one.id).one()
+
+    client.cookies.clear()
+    assert client.get(data["paper"]).status_code == 403  # not signed in
     sign_in(client, two)
-    waiting = client.get("/survival/round-1").text
-    assert name not in data["key"] and data["key"] not in waiting and "Secret stem" not in waiting
-    assert client.get(f"/survival/attempt/{attempt.id}/paper").status_code == 403
+    assert client.get(data["paper"]).status_code == 403  # another student's
     assert client.get(f"/survival/attempt/{attempt.id}").status_code == 403
+    waiting = client.get("/survival/round-1").text
+    assert "Secret stem" not in waiting and "/paper" not in waiting
+    assert client.get("/survival/paper/" + "0" * 40).status_code == 404  # there are no files
 
 
 def test_the_questions_are_not_given_again_after_the_exam(client, db, exam):
     _, data = open_player(client, make_user(db))
     exam_engine.submit_attempt(db, db.query(Attempt).one())
     db.commit()
-    assert client.get(data["plain"]).status_code == 409
+    assert client.get(data["paper"]).status_code == 409
 
 
-# --- One file for everybody -------------------------------------------------- #
-def test_all_students_get_the_same_file_and_their_own_order(client, db, exam):
+# --- Prepared once ---------------------------------------------------------- #
+def test_all_students_get_the_same_questions_and_their_own_order(client, db, exam):
     exam.shuffle_questions = exam.shuffle_statements = True
     db.commit()
-    seen = [open_player(client, make_user(db, f"s{i}"))[1] for i in range(5)]
-    assert len({(d["file"], d["key"]) for d in seen}) == 1
-    assert len({json.dumps(d["order"]) for d in seen}) > 1
-    questions = unlock(client.get(seen[0]["file"]).content, seen[0]["key"])["questions"]
-    for d in seen:
-        assert {str(o["eq"]) for o in d["order"]} == set(questions)
-        for o in d["order"]:
-            assert {str(s) for s in o["statements"]} == set(questions[str(o["eq"])]["statements"])
-    assert db.query(ExamPaper).count() == 1
-
-    response = client.get(seen[0]["file"])
-    assert "immutable" in response.headers["cache-control"]
-    missing = client.get("/survival/paper/" + "0" * 40)
-    assert missing.status_code == 404
-
-
-def test_every_process_makes_the_same_file(db, exam):
-    name = paper.locked(db, exam, "ru")
-    data = paper.file(db, name)
-    db.query(ExamPaper).delete()
-    db.commit()
-    paper.forget()
-    assert paper.locked(db, exam, "ru") == name and paper.file(db, name) == data
-    assert len({paper.locked(db, exam, loc) for loc in ("ru", "ky", "en")}) == 3
+    orders, papers = [], []
+    for i in range(5):
+        _, data = open_player(client, make_user(db, f"s{i}"))
+        orders.append(data["order"])
+        response = client.get(data["paper"])
+        assert response.headers["cache-control"] == "no-store"
+        papers.append(response.json()["questions"])
+    assert all(p == papers[0] for p in papers)
+    assert len({json.dumps(o) for o in orders}) > 1
+    for order in orders:
+        assert {str(o["eq"]) for o in order} == set(papers[0])
+        for o in order:
+            assert {str(s) for s in o["statements"]} == set(papers[0][str(o["eq"])]["statements"])
 
 
-def test_a_correction_is_a_new_file_and_the_old_one_stays(client, db, exam):
-    old = paper.locked(db, exam, "en")
-    boss = make_user(db, "boss", role=Role.ADMIN)
-    sign_in(client, boss)
+def test_a_browser_that_cannot_unpack_gets_it_unpacked(client, db, exam):
+    _, data = open_player(client, make_user(db))
+    packed = client.get(data["paper"], headers={"accept-encoding": "gzip"})
+    plain = client.get(data["paper"], headers={"accept-encoding": "identity"})
+    assert packed.headers["content-encoding"] == "gzip" and "content-encoding" not in plain.headers
+    assert packed.json() == plain.json()
+
+
+def test_a_correction_is_seen_at_once(client, db, exam):
+    user = make_user(db)
+    _, data = open_player(client, user)
+    assert "Corrected" not in client.get(data["paper"]).text
+    sign_in(client, make_user(db, "boss", role=Role.ADMIN))
     question = exam.questions[0].question
     client.post(f"/creative/questions/{question.id}", data={"stem__en": "Corrected", "question_type": "tf_block"})
-    new = paper.locked(db, exam, "en")
-    assert new != old
-    assert "Corrected" in json.dumps(unlock(paper.file(db, new), paper.key_of(new).hex()))
-    assert client.get(f"/survival/paper/{old}").status_code == 200
-
-
-def test_publishing_prepares_every_language(client, db, exam):
-    exam.status = ExamStatus.DRAFT
-    db.commit()
-    sign_in(client, make_user(db, "boss", role=Role.ADMIN))
-    client.post(f"/creative/exams/{exam.id}/publish")
-    assert {p.locale for p in db.query(ExamPaper)} == {"ru", "ky", "en"}
-
-
-# --- Before the start -------------------------------------------------------- #
-@pytest.mark.parametrize("opens, status, ahead", [
-    (timedelta(hours=2), ExamStatus.SCHEDULED, True),
-    (timedelta(hours=-1), ExamStatus.OPEN, True),
-    (timedelta(days=3), ExamStatus.SCHEDULED, False),
-])
-def test_the_file_can_be_fetched_ahead(client, db, exam, opens, status, ahead):
-    exam.opens_at, exam.closes_at, exam.status = utcnow() + opens, utcnow() + timedelta(days=4), status
-    db.commit()
-    assert "/survival/paper/" not in client.get("/survival/round-1").text
-    sign_in(client, make_user(db))
-    assert ("/survival/paper/" in client.get("/survival/round-1").text) is ahead
+    sign_in(client, user)
+    assert "Corrected" in client.get(data["paper"] .replace("lang=ru", "lang=en")).text
 
 
 # --- Work ------------------------------------------------------------------- #
@@ -164,7 +129,7 @@ def test_opening_an_exam_does_not_depend_on_its_length(client, db):
     for size in (5, 25):
         exam = make_exam(db, [make_question(db, topic=topic) for _ in range(size)], slug=f"e{size}")
         for loc in ("ru", "ky", "en"):
-            paper.locked(db, exam, loc)
+            paper.questions(db, exam, loc)
         paper.outline(db, exam)
         sign_in(client, make_user(db, f"u{size}"))
         client.get("/survival")  # gives the browser its mark
@@ -180,13 +145,11 @@ def test_opening_an_exam_does_not_depend_on_its_length(client, db):
     assert counts[5] == counts[25] <= 30, counts
 
 
-def test_practice_makes_no_file(client, db, exam):
+def test_practice_works_the_same_way(client, db, exam):
     exam.mode = ExamMode.PRACTICE
     db.commit()
     _, data = open_player(client, make_user(db))
-    assert data["file"] == "" and data["key"] == ""
-    assert len(client.get(data["plain"]).json()["questions"]) == 4
-    assert db.query(ExamPaper).count() == 0
+    assert len(client.get(data["paper"]).json()["questions"]) == 4
 
 
 def test_counting_the_questions_does_not_load_them(db, exam):

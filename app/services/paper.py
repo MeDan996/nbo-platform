@@ -5,34 +5,31 @@ turning their text into HTML as long again. None of it depends on the student. T
 are made from them, and each process keeps them for a minute:
 
 * `outline`: which questions and statements there are. Starting an exam needs no more.
-* `locked`: the paper as students see it during the exam, as a file. The same for everybody,
-  so a content network can hand it out, also before the start: it is encrypted, and the key
-  is only given to a student who has started. **It never contains the right answers.**
+* `questions`: the paper as students see it during the exam. The same for everybody; the
+  browser puts in the student's order and answers. **It never contains the right answers, and
+  is only given to a student who has started**: the owner does not want students to be able to
+  download a paper, not even a locked one.
 * `reviewed`: the questions with the right answers and explanations. **Only for students whose
   results are released.**
 
 A correction by an author appears after at most a minute, or at once in the process that saved
-it. A corrected paper is a new file with a new name; the old one stays for those who have it.
+it.
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
+import gzip
 import json
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.config import settings
 from app.models.content import Figure, Question, Statement, Topic
 from app.models.enums import ExamMode
-from app.models.exam import Exam, ExamPaper, ExamQuestion
+from app.models.exam import Exam, ExamQuestion
 from app.services import markup
 
 KEEP_SECONDS = 60
@@ -141,52 +138,13 @@ def shown(db: Session, exam: Exam, locale: str) -> dict:
     return {"questions": questions}
 
 
-def _mac(purpose: str, data: bytes) -> bytes:
-    return hmac.new(settings.secret_key.encode(), purpose.encode() + b"\0" + data, hashlib.sha256).digest()
+def questions(db: Session, exam: Exam, locale: str) -> bytes:
+    """`shown` as compressed JSON, ready to be sent."""
+    def make() -> bytes:
+        plain = json.dumps(shown(db, exam, locale), ensure_ascii=False).encode()
+        return gzip.compress(plain, mtime=0)
 
-
-def key_of(name: str) -> bytes:
-    """The key of a file follows from its name and the secret of the site."""
-    return _mac("paper-key", name.encode())
-
-
-def locked(db: Session, exam: Exam, locale: str) -> str:
-    """Prepare the file of the paper, and return its name. Commits a file that is new."""
-    def make() -> str:
-        plain = json.dumps(shown(db, exam, locale), ensure_ascii=False, sort_keys=True).encode()
-        # The same content has the same name in every process, and the name cannot be
-        # guessed from the content.
-        name = _mac(f"paper-name {exam.id} {locale}", plain).hex()[:40]
-        if db.scalar(select(ExamPaper.id).where(ExamPaper.name == name)) is None:
-            # Each key locks exactly one text, so the nonce does not have to be random.
-            nonce = _mac("paper-nonce", name.encode())[:12]
-            data = nonce + AESGCM(key_of(name)).encrypt(nonce, plain, None)
-            try:
-                with db.begin_nested():
-                    db.add(ExamPaper(exam_id=exam.id, locale=locale, name=name, data=data))
-            except IntegrityError:
-                pass  # another process was faster, with the same file
-            # The browser asks for the file as soon as it has the page.
-            db.commit()
-        return name
-
-    return _keep(db, exam, f"locked {locale}", make)
-
-
-def file(db: Session, name: str) -> bytes | None:
-    """The locked file, also of an older version of the paper."""
-    key = (str(db.get_bind().url), 0, f"file {name}")
-    known = _kept.get(key)
-    if known:
-        return known[1]
-    data = db.scalar(select(ExamPaper.data).where(ExamPaper.name == name))
-    if data is not None:
-        data = bytes(data)
-        with _lock:
-            if len(_kept) >= MOST_KEPT:
-                del _kept[min(_kept, key=lambda k: _kept[k][0])]
-            _kept[key] = (time.monotonic(), data)
-    return data
+    return _keep(db, exam, f"questions {locale}", make)
 
 
 # --------------------------------------------------------------------------- #

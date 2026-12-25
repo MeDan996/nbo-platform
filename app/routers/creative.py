@@ -1198,5 +1198,5 @@ def publish_exam(exam_id: int, ctx: PageContext = Depends(get_context)):
     ctx.db.flush()
     paper.forget()
     for locale in settings.locales:  # so that the first students do not wait for it
-        paper.locked(ctx.db, exam, locale)
+        paper.questions(ctx.db, exam, locale)
     return redirect(ctx, f"/creative/exams/{exam.id}")

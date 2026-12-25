@@ -67,6 +67,4 @@ as slow on another day, so a comparison with an older report proves nothing.
   it once with `--speed 1`.
 - Clicks of one student come faster than in life, so several can be joined into one save when
   the site is slow. A site that fails the test would do a little worse in life, not better.
-- The locked paper is fetched from the site itself. With a content network in front, the site
-  hands it out only a few times.
 - Pictures are not loaded, and all students share a fast network.

@@ -1,13 +1,10 @@
 /*
  * Gets the questions of the exam onto the page, then starts the player (exam.js).
  *
- * The questions come as one locked file, the same for every student, so that it can be
- * handed out by a content network and be on the device before the exam starts. The key comes
- * with this page, which only a student who has started can open. What differs between
- * students is put in here: their order, their numbers, their saved answers.
- *
- * Nobody may be stopped by this. If the file does not come, or the browser cannot open it,
- * the server is asked for the questions directly, again and again.
+ * The server prepares the questions once and gives every student who has started the same.
+ * What differs between students is put in here: their order, their numbers, their saved
+ * answers. If the questions do not come, they are asked for again and again: nobody may lose
+ * an exam to a bad connection.
  */
 (function () {
   "use strict";
@@ -37,32 +34,10 @@
       .finally(function () { clearTimeout(timer); });
   }
 
-  function bytes(hex) {
-    var out = new Uint8Array(hex.length / 2);
-    for (var i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
-    return out;
-  }
-
-  function fromFile() {
-    return get(data.file).then(function (res) { return res.arrayBuffer(); }).then(function (file) {
-      return crypto.subtle.importKey("raw", bytes(data.key), "AES-GCM", false, ["decrypt"])
-        .then(function (key) {
-          return crypto.subtle.decrypt(
-            { name: "AES-GCM", iv: new Uint8Array(file, 0, 12) }, key, new Uint8Array(file, 12));
-        });
-    }).then(function (plain) { return JSON.parse(new TextDecoder("utf-8").decode(plain)); });
-  }
-
-  function fromServer() {
-    return get(data.plain).then(function (res) { return res.json(); });
-  }
-
   function fetchPaper(attempt) {
-    var locked = data.file && window.crypto && crypto.subtle && window.TextDecoder;
-    /* First the file, then the server, and so on in turn. */
-    var way = locked && attempt % 2 === 0 ? fromFile : fromServer;
-    return way().catch(function () {
-      var pause = attempt < 1 ? 0 : Math.min(10000, 500 * Math.pow(2, attempt)) * (0.5 + Math.random());
+    return get(data.paper).then(function (res) { return res.json(); }).catch(function () {
+      /* Half a second, then longer; not everybody at the same moment. */
+      var pause = Math.min(10000, 500 * Math.pow(2, attempt)) * (0.5 + Math.random());
       return wait(pause).then(function () { return fetchPaper(attempt + 1); });
     });
   }
