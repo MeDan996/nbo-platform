@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import utcnow
-from app.models.attempt import Attempt, AttemptAnswer, AttemptEvent
+from app.models.attempt import Attempt, AttemptEvent
 from app.models.enums import AttemptStatus, EventKind, ExamMode, FlagSeverity, FlagStatus
 from app.models.exam import Exam
 from app.models.security import (
@@ -340,8 +340,17 @@ def raise_flag(
     return flag
 
 
+SAME_ANSWERS = "same_answers"
+# The rule before it counted matching wrong answers and took chance for copying (issue 84).
+# Nothing raises it any more; its flags are kept, but weigh only if a person confirmed them.
+OLD_SAME_ANSWERS = "answer_similarity"
+
+
 def recompute_risk(db: Session, attempt: Attempt) -> int:
-    """Risk is the sum of open/confirmed flag severities, capped at 100."""
+    """Risk is the sum of open/confirmed flag severities, capped at 100.
+
+    Someone whose answers agree with those of five others did one thing, not five, so of
+    these flags only the strongest counts."""
     db.flush()
     flags = list(
         db.scalars(
@@ -351,7 +360,12 @@ def recompute_risk(db: Session, attempt: Attempt) -> int:
             )
         )
     )
-    total = sum(FlagSeverity(f.severity).score for f in flags)
+    alike = [FlagSeverity(f.severity).score for f in flags if f.rule == SAME_ANSWERS]
+    total = max(alike, default=0) + sum(
+        FlagSeverity(f.severity).score for f in flags
+        if f.rule != SAME_ANSWERS
+        and not (f.rule == OLD_SAME_ANSWERS and f.status != FlagStatus.CONFIRMED)
+    )
     attempt.risk_score = min(100, total)
     attempt.is_flagged = attempt.risk_score > 0
     return attempt.risk_score
@@ -580,110 +594,6 @@ def analyse_attempt(db: Session, attempt: Attempt) -> list[CheatFlag]:
 
     recompute_risk(db, attempt)
     return [f for f in flags if f is not None]
-
-
-def _response_vector(answers: list[AttemptAnswer]) -> dict[str, tuple]:
-    """Flatten an attempt into {statement_id: (given, was_correct)} pairs."""
-    vector: dict[str, tuple] = {}
-    for answer in answers:
-        correctness = answer.per_statement_correct or {}
-        for statement_id, given in (answer.response or {}).items():
-            if given is None:
-                continue
-            vector[str(statement_id)] = (given, bool(correctness.get(str(statement_id))))
-    return vector
-
-
-def similarity_index(a: dict[str, tuple], b: dict[str, tuple]) -> dict:
-    """Harpp-Hogan style index over two response vectors.
-
-    Two strong students agreeing on every correct answer proves nothing. What
-    does carry signal is *matching wrong answers*: the same specific error made
-    by both. The index is
-
-        H = (exact errors in common) / (number of answers that differ)
-
-    A value at or above 1.0 alongside a meaningful count of shared errors is the
-    published threshold for "worth investigating by hand". This is evidence for a
-    human reviewer, never a verdict on its own.
-    """
-    shared = set(a) & set(b)
-    if not shared:
-        return {"errors_in_common": 0, "differences": 0, "index": 0.0, "overlap": 0}
-
-    errors_in_common = 0
-    differences = 0
-    for key in shared:
-        given_a, correct_a = a[key]
-        given_b, correct_b = b[key]
-        if given_a == given_b:
-            if not correct_a and not correct_b:
-                errors_in_common += 1
-        else:
-            differences += 1
-
-    index = errors_in_common / differences if differences else float(errors_in_common)
-    return {
-        "errors_in_common": errors_in_common,
-        "differences": differences,
-        "index": round(index, 3),
-        "overlap": len(shared),
-    }
-
-
-# Comparing everybody with everybody takes four times as long for twice as many students, and
-# the index finds too many coincidences in a large exam. Issue 84 brings a better method.
-MOST_COMPARED = 300
-
-
-def compare_sittings(db: Session, exam: Exam, min_errors: int = 6) -> bool:
-    """Look for matching wrong answers among all sittings of an exam that is being closed.
-
-    Of each pair the later sitting gets the flag. Safe to run again. Returns False if the
-    exam is too large.
-    """
-    if not exam.policy("detect_collusion", True):
-        return True
-    finished = [
-        Attempt.exam_id == exam.id,
-        Attempt.status.in_([AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED, AttemptStatus.GRADED]),
-    ]
-    if (db.scalar(select(func.count(Attempt.id)).where(*finished)) or 0) > MOST_COMPARED:
-        return False
-
-    earlier: list[tuple[Attempt, dict]] = []
-    for attempt in db.scalars(
-        select(Attempt).where(*finished).order_by(Attempt.submitted_at, Attempt.id)
-    ):
-        mine = _response_vector(list(attempt.answers))
-        if len(mine) < 8:
-            continue
-        found = False
-        for other, theirs in earlier:
-            stats = similarity_index(mine, theirs)
-            if stats["errors_in_common"] < min_errors or stats["index"] < 1.0:
-                continue
-            found = True
-            severity = FlagSeverity.HIGH if stats["index"] >= 2.0 else FlagSeverity.MEDIUM
-            # Neighbours on one mobile network share an address, so only the browser counts.
-            same_browser = bool(attempt.browser_mark and attempt.browser_mark == other.browser_mark)
-            if same_browser:
-                severity = FlagSeverity.CRITICAL
-            raise_flag(
-                db,
-                attempt=attempt,
-                user_id=attempt.user_id,
-                exam_id=attempt.exam_id,
-                related_user_id=other.user_id,
-                rule="answer_similarity",
-                severity=severity,
-                message="matching_wrong_answers_with_another_participant",
-                details={**stats, "other_attempt_id": other.id, "shared_context": same_browser},
-            )
-        if found:
-            recompute_risk(db, attempt)
-        earlier.append((attempt, mine))
-    return True
 
 
 def registration_signals(db: Session, ip: str, fingerprint: str | None) -> list[dict]:

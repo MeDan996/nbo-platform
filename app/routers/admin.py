@@ -21,7 +21,9 @@ from app.models.security import (
 from app.models.user import School, User
 from app.responses import redirect
 from app.services import closing, exam_engine, reserved, stats
-from app.services.anticheat import departures, event_ms, recompute_risk, seconds_away
+from app.services.anticheat import (
+    OLD_SAME_ANSWERS, SAME_ANSWERS, departures, event_ms, recompute_risk, seconds_away,
+)
 from app.services.auth import is_private_ip, require_admin
 from app.templating import PageContext, get_context, templates
 
@@ -104,7 +106,8 @@ def integrity(
     flags = list(ctx.db.scalars(stmt.limit(300)))
 
     # Sort by severity weight rather than the enum's alphabetical order.
-    flags.sort(key=lambda f: -FlagSeverity(f.severity).score)
+    # What the old check of matching answers found comes last: it was mostly chance.
+    flags.sort(key=lambda f: (f.rule == OLD_SAME_ANSWERS, -FlagSeverity(f.severity).score))
     attempts = {f.attempt_id: ctx.db.get(Attempt, f.attempt_id) for f in flags if f.attempt_id}
     exams = list(ctx.db.scalars(select(Exam).order_by(Exam.id.desc()).limit(50)))
     return templates.page(
@@ -134,6 +137,16 @@ def attempt_detail(
     exam_engine.mark_attempt(ctx.db, attempt)
     ctx.db.flush()
     flags = list(ctx.db.scalars(select(CheatFlag).where(CheatFlag.attempt_id == attempt.id)))
+    # A pair of sittings with the same answers has one flag, on the later of the two.
+    named_in = [
+        f for f in ctx.db.scalars(
+            select(CheatFlag).where(
+                CheatFlag.exam_id == attempt.exam_id, CheatFlag.rule == SAME_ANSWERS,
+                CheatFlag.related_user_id == attempt.user_id,
+            )
+        )
+        if (f.details or {}).get("other_attempt_id") == attempt.id
+    ]
     events = list(
         ctx.db.scalars(
             select(AttemptEvent)
@@ -170,6 +183,7 @@ def attempt_detail(
         nav="admin",
         attempt=attempt,
         flags=flags,
+        named_in=named_in,
         events=_event_rows(attempt, events),
         away_seconds=seconds_away(gaps),
         same_browser=same_browser,

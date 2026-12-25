@@ -63,6 +63,13 @@ them, do not start again.
   approved questions reach practice sets, and only if a reviewer has also **opened them for
   practice** (`Question.open_for_practice`, closed by default, `services/practice_pool.py`).
   Any query that offers questions to students must use `practice_pool.OFFERED`.
+- **Reserved questions** (`services/reserved.py`): a question on a non-practice paper, drafts
+  included, is seen only by admins, the exam's creator, people named for the exam (`ExamHelper`)
+  and its author, until the exam is over and an admin releases it (`/admin/exams/<id>/reserved`).
+  Every query that shows questions to staff must contain `reserved.visible_to(user)`; every page
+  about one question must call `reserved.open_question`; after any change to an exam or its paper
+  call `reserved.paper_changed`. `tests/test_reserved.py` walks over every route. Openings are in
+  `audit_logs` (`reserved_opened`), once per person, thing and day.
 - **Archive** (`/creative/archive`): past papers of any olympiad as templates. 579 IBO
   questions from 2013-2018, filed under eight sections, plus whatever has been imported.
 - **Import** (`/creative/imports`): PDF, Word, Excel, CSV, JSON, Canvas exports, photos. AI
@@ -87,7 +94,7 @@ question are not recognised as duplicates; review error messages are in English 
   `exam_engine.mark_attempt`. Figures must use `stats.MARKED`, or a waiting sitting counts as 0.
   Never add work to `submit_attempt`.
 - **Closing an exam** is a job (`services/closing.py`, table `exam_closings`): sweep, mark,
-  compare, rank, rate, statistics. Each step can be repeated. The same thread brings ranks and
+  rank, rate, statistics, compare answers. Each step can be repeated. The same thread brings ranks and
   statistics up to date when an exam is over or a sitting is voided. **Pages only read**
   `stats.stored_statistics`; never compute figures of a whole exam in a page.
 - **The exam paper** (`services/paper.py`) is prepared once for all students and kept in memory
@@ -105,8 +112,18 @@ question are not recognised as duplicates; review error messages are in English 
   A request without an answer carries `X-NBO-Can-Wait` and is turned away first when the site is
   full (`app/gate.py`). The old addresses (`/answer`, `/events`, `/event`, `/state`) stay for pages
   opened before; the load test checks the stored answers through `/state`.
+- **Unsent answers stay on the device** (`static/js/exam-store.js`, localStorage, one entry per
+  student, attempt and page load) until the server confirms them, and are put back after a reload.
+  Never store questions there. An answer is put back only if the server's last change
+  (`save_page`, `save_seq`) is one it was built on; otherwise the server's stays and the student
+  is told. Rules: `tests/exam_store.test.js`.
+- An answer entry without `response` carries only time and must never touch the answer.
+- **Submitting is a request the page repeats** until the server confirms it, so `/submit` must stay
+  harmless when repeated. Only what reaches the server before the deadline counts, by the
+  server's clock; a grace period would be the owner's decision.
 - Many people do the same thing in the same moment. Never look for a row and then insert it:
-  use `on_conflict_do_nothing` (`anticheat._add_if_new`) or lock a row first.
+  use `on_conflict_do_nothing` (`anticheat._add_if_new`) or lock a row first. On Postgres do not
+  trust `rowcount` after it; use `.returning(...)`.
 - Exams have a window, a duration, attempts, rated or not, shuffling of questions and
   statements, allowed grades and schools, and enrolment.
 - IBO partial-credit curve for true/false blocks (`services/scoring.py`).
@@ -203,8 +220,16 @@ easiest way to use an LLM. Timing and photographs only make it harder and leave 
   very same browser; a second student in it confirms who they are and is flagged for review.
   Every refusal is recorded, and an admin can grant an exception.
 - **During and after:** rules raise flags with a severity: leaving often, pasting, changing
-  networks, implausible pace, high score in a short time, shared browser, matching wrong
-  answers. The severities add up to a risk score from 0 to 100.
+  networks, implausible pace, high score in a short time, shared browser, answers
+  that agree more than expected. The severities add up to a risk score from 0 to 100.
+- **Same answers** (`services/similarity.py` arithmetic, `services/comparing.py` reading and flags):
+  the last step of closing. The limit follows from the number of pairs. After any change run
+  `python -m loadtest.similarity` and compare with
+  [the report](docs/loadtest/2026-12-26-similarity.md). It finds many copies of 30 or more whole
+  questions in true/false papers; it cannot find 30 single statements, right answers copied by
+  strong students, or one paper shared by more than about 3% of students. Rule `same_answers`: one
+  flag per pair, on the later sitting. Old `answer_similarity` flags are kept but unreliable. A
+  shared school or network only lowers the limit; it is never a sign by itself.
 - **Review:** `/admin/integrity` lists flags; an admin sees one sitting with its events, and
   confirms, dismisses, voids or restores. **Nothing is voided automatically.** Keep this.
 
@@ -213,8 +238,8 @@ easiest way to use an LLM. Timing and photographs only make it harder and leave 
 | # | Weak point |
 | --- | --- |
 | A1 | Thresholds are guesses; none was set on real data |
-| A2 | Answer similarity counts shared wrong answers. In true/false questions two students who are both wrong **always** give the same answer, so hard exams produce coincidences. In a simulation of 200 statements and 300 students working independently, it flagged about 70 pairs, or about 4,900 on a harder paper. It needs an index that allows for difficulty (#84) |
-| A3 | Similarity runs once, when an organiser closes the exam, and only for up to 300 sittings (`anticheat.MOST_COMPARED`) until #84 |
+| A2 | Settled by #84: similarity allows for ability, difficulty and what many students share |
+| A3 | Settled by #84: every pair of 20,000 sittings is compared, after the results are ready |
 | A4 | Adding severities counts related signals twice (leaving the page and time away are one behaviour) |
 | A5 | One admin decides alone. No committee, no second opinion, no appeal |
 | A6 | The pace rule uses the total time on a question since M1 was fixed; its limit of 4 s was never checked |
