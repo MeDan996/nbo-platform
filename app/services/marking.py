@@ -68,15 +68,29 @@ def mark_next(db: Session, paper: dict[int, list[Question]] | None = None) -> bo
     return True
 
 
-def mark_exam(db: Session, exam: Exam) -> None:
-    """Mark whatever is still waiting in one exam, now. The caller commits."""
-    for attempt in db.scalars(
-        select(Attempt).where(
+def mark_exam(db: Session, exam: Exam, step=lambda name: None) -> int:
+    """Mark whatever is still waiting in one exam, now. Returns how many could not be marked.
+
+    `step` may commit; the background worker can work on the same exam at the same time.
+    """
+    waiting = list(db.scalars(
+        select(Attempt.id).where(
             Attempt.exam_id == exam.id, Attempt.graded_at.is_(None), Attempt.status.in_(FINISHED)
         )
-    ).all():
-        exam_engine.mark_attempt(db, attempt)
-    db.flush()
+    ))
+    broken = 0
+    questions = [eq.question for eq in exam.questions] if waiting else []  # read once
+    for number, attempt_id in enumerate(waiting, start=1):
+        try:
+            with db.begin_nested():
+                exam_engine.mark_attempt(db, db.get(Attempt, attempt_id))
+        except Exception:
+            broken += 1
+            log.exception("could not mark attempt %s", attempt_id)
+        if number % 50 == 0:
+            step("marking")
+    del questions
+    return broken
 
 
 def wake() -> None:

@@ -20,7 +20,7 @@ from app.models.security import (
 )
 from app.models.user import School, User
 from app.responses import redirect
-from app.services import exam_engine, stats
+from app.services import closing, exam_engine, stats
 from app.services.anticheat import departures, event_ms, recompute_risk, seconds_away
 from app.services.auth import is_private_ip, require_admin
 from app.templating import PageContext, get_context, templates
@@ -254,6 +254,7 @@ def void_attempt(
     if attempt is None:
         raise HTTPException(status_code=404, detail="common.not_found")
     exam_engine.void_attempt(ctx.db, attempt, reason.strip(), actor=admin)
+    closing.figures_changed(ctx.db, attempt.exam_id)
     _audit(ctx, admin, "attempt_voided", "attempt", attempt.id, reason=reason[:300])
     ctx.db.flush()
     return redirect(ctx, f"/admin/attempt/{attempt.id}")
@@ -270,6 +271,7 @@ def restore_attempt(
         raise HTTPException(status_code=404, detail="common.not_found")
     attempt.status = AttemptStatus.SUBMITTED
     attempt.void_reason = None
+    closing.figures_changed(ctx.db, attempt.exam_id)
     _audit(ctx, admin, "attempt_restored", "attempt", attempt.id)
     ctx.db.flush()
     return redirect(ctx, f"/admin/attempt/{attempt.id}")
@@ -505,15 +507,25 @@ def finalise(
     exam = ctx.db.get(Exam, exam_id)
     if exam is None:
         raise HTTPException(status_code=404, detail="common.not_found")
-    report = exam_engine.finalise_exam(ctx.db, exam, apply_ratings=bool(apply_ratings))
-    _audit(
-        ctx, admin, "exam_finalised", "exam", exam.id,
-        participants=report.participants, rating_changes=report.rating_changes,
-    )
-    ctx.db.flush()
-    return templates.page(
-        ctx, "admin/finalised.html", nav="admin", exam=exam, report=report
-    )
+    closing.request(ctx.db, exam, bool(apply_ratings), admin.id)
+    _audit(ctx, admin, "exam_finalised", "exam", exam.id, apply_ratings=bool(apply_ratings))
+    response = redirect(ctx, f"/admin/exams/{exam.id}/closing")  # commits
+    closing.wake()
+    return response
+
+
+@router.get("/exams/{exam_id}/closing")
+def closing_page(
+    exam_id: int,
+    ctx: PageContext = Depends(get_context),
+    admin: User = Depends(require_admin),
+):
+    """How far the last closing is. Loads itself again until it has ended."""
+    exam = ctx.db.get(Exam, exam_id)
+    job = closing.latest(ctx.db, exam_id)
+    if exam is None or job is None:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    return templates.page(ctx, "admin/finalised.html", nav="admin", exam=exam, job=job, report=job.report)
 
 
 @router.post("/exams/{exam_id}/release-results")
@@ -543,12 +555,11 @@ def item_analysis(
     exam = ctx.db.get(Exam, exam_id)
     if exam is None:
         raise HTTPException(status_code=404, detail="common.not_found")
-    exam_stats = stats.compute_exam_statistics(ctx.db, exam)
-    ctx.db.flush()
+    exam_stats = stats.stored_statistics(ctx.db, exam)
 
     rows = []
     for exam_question in sorted(exam.questions, key=lambda eq: eq.order):
-        entry = (exam_stats.question_stats or {}).get(str(exam_question.question_id)) or {}
+        entry = (exam_stats.question_stats if exam_stats else {}).get(str(exam_question.question_id)) or {}
         rows.append(
             {
                 "exam_question": exam_question,

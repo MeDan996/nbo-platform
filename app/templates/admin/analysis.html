@@ -12,6 +12,7 @@
     always a flawed key or ambiguous wording.
   </p>
 
+  {% if exam_stats %}
   <div class="card" style="margin:18px 0">
     {{ histogram(exam_stats.histogram) }}
     <div class="text-small text-muted" style="margin-top:10px">
@@ -19,6 +20,8 @@
       sd {{ exam_stats.stdev_score | points }}
     </div>
   </div>
+
+  {% else %}<div class="flash flash-info" style="margin:18px 0">{{ t('results.not_ready') }}</div>{% endif %}
 
   <div class="card card-flush">
     <div class="table-wrap">

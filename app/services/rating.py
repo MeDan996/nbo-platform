@@ -16,6 +16,7 @@ Reference behaviour:
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from math import sqrt
 
@@ -78,6 +79,68 @@ def _rating_for_seed(target_seed: float, others: list[int]) -> float:
     return (low + high) / 2
 
 
+class _Field:
+    """All ratings of a contest at once, for expected ranks without adding up everybody.
+
+    Participants with the same rating are counted, not repeated, and the expected rank at
+    every whole rating is worked out once. Finding the rating for a rank is then a look into
+    that table and one exact correction, with the same result as `_rating_for_seed`.
+    """
+
+    LOW, HIGH = 1, 8000
+
+    def __init__(self, ratings: list[int]) -> None:
+        self.counts = sorted(Counter(ratings).items())
+        # Chance to beat somebody who is rated d higher, for every whole d.
+        reach = max(self.HIGH, max(ratings)) + max(0, -min(ratings)) + 1
+        self.reach = reach
+        self.chance = [1.0 / (1.0 + 10.0 ** (d / 400.0)) for d in range(-reach, reach + 1)]
+        self.table = [0.0] * (self.HIGH + 1)
+        for x in range(self.LOW, self.HIGH + 1):
+            at = x + reach
+            self.table[x] = sum(n * self.chance[at - r] for r, n in self.counts)
+        ordered = sorted(ratings)
+        self.lowest, self.highest = ordered[:2], ordered[-2:]
+
+    def seed(self, rating: int) -> float:
+        """Expected rank of a participant with this rating among the others."""
+        if self.LOW <= rating <= self.HIGH:
+            return 1.0 + self.table[rating] - 0.5
+        return 1.0 + self._exact(rating) - 0.5
+
+    def _exact(self, x: float) -> float:
+        return sum(n / (1.0 + 10.0 ** ((x - r) / 400.0)) for r, n in self.counts)
+
+    def rating_for(self, target: float, own: int) -> float:
+        """The rating whose expected rank among everybody but `own` is `target`."""
+        def at(x: int) -> float:
+            return 1.0 + self.table[x] - self.chance[x - own + self.reach]
+
+        low, high = self.LOW, self.HIGH
+        if at(high) >= target:
+            return float(high)
+        if at(low) < target:
+            return float(low)
+        while high - low > 1:
+            mid = (low + high) // 2
+            if at(mid) < target:
+                high = mid
+            else:
+                low = mid
+        a, b = at(low), at(high)
+        slope = b - a  # over one point of rating; negative
+        x = low + (target - a) / slope
+        for _ in range(2):
+            x -= (1.0 + self._exact(x) - _win_probability(x, own) - target) / slope
+        return x
+
+    def clamp(self, raw: float, own: int) -> int:
+        """`_clamp_performance` without a list of the others."""
+        top = self.highest[0] if own == self.highest[-1] else self.highest[-1]
+        bottom = self.lowest[-1] if own == self.lowest[0] else self.lowest[0]
+        return int(round(max(min(raw, top + 400), bottom - 400)))
+
+
 def assign_ranks(competitors: list[Competitor]) -> None:
     """Competition ranking on score, descending. Ties share the best rank
     (1, 2, 2, 4), which is how olympiad standings are published."""
@@ -113,16 +176,19 @@ def compute_ratings(competitors: list[Competitor]) -> list[Competitor]:
     assign_ranks(competitors)
     ratings = [c.rating for c in competitors]
 
-    # Step 1: seed and provisional delta.
+    # Step 1: seed and provisional delta. Participants with the same rating and rank get
+    # the same, and in a first round nearly everybody starts with the same rating.
+    contest = _Field(ratings)
+    known: dict[tuple[int, int], tuple[float, float, int]] = {}
     deltas: list[float] = []
-    for index, competitor in enumerate(competitors):
-        others = ratings[:index] + ratings[index + 1 :]
-        competitor.seed = _seed(competitor.rating, others)
-        target = sqrt(competitor.seed * competitor.rank)
-        need = _rating_for_seed(target, others)
-        competitor.performance = _clamp_performance(
-            _rating_for_seed(float(competitor.rank), others), others
-        )
+    for competitor in competitors:
+        key = (competitor.rating, competitor.rank)
+        if key not in known:
+            seed = contest.seed(competitor.rating)
+            need = contest.rating_for(sqrt(seed * competitor.rank), competitor.rating)
+            raw = contest.rating_for(float(competitor.rank), competitor.rating)
+            known[key] = (seed, need, contest.clamp(raw, competitor.rating))
+        competitor.seed, need, competitor.performance = known[key]
         deltas.append((need - competitor.rating) / 2.0)
 
     # Step 2: the whole field's deltas must sum to slightly below zero, so the

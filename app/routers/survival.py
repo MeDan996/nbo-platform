@@ -9,14 +9,12 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 
 from app.db import utcnow
-from app.models.analytics import ExamStatistics
 from app.models.attempt import Attempt
-from app.models.content import Question, Topic
 from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus
 from app.models.exam import Exam
 from app.models.security import CheatFlag
 from app.responses import redirect
-from app.services import anticheat, exam_engine, marking, stats, telemetry
+from app.services import anticheat, exam_engine, marking, paper, stats, telemetry
 from app.services.auth import require_user
 from app.services.exam_engine import ExamEngineError
 from app.templating import PageContext, get_context, templates
@@ -356,24 +354,25 @@ def result(attempt_id: int, ctx: PageContext = Depends(get_context)):
         )
 
     exam_engine.mark_attempt(ctx.db, attempt)  # if the background has not come to it yet
-    answers = exam_engine.ordered_answers(ctx.db, attempt)
+    questions = paper.reviewed(ctx.db, exam, ctx.locale)
     review = []
-    for index, answer in enumerate(answers, start=1):
-        question = answer.exam_question.question
+    for answer in exam_engine.ordered_answers(ctx.db, attempt):
+        question = questions.get(answer.exam_question_id)
+        if question is None:
+            continue  # put on the paper within the last minute
+        by_id = question["statements"]
         order = exam_engine.statement_order(attempt, answer.exam_question_id)
-        by_id = {s.id: s for s in question.statements}
-        statements = [by_id[sid] for sid in order if sid in by_id] or list(question.statements)
         review.append(
             {
-                "index": index,
+                "index": len(review) + 1,
                 "answer": answer,
                 "question": question,
-                "statements": statements,
+                "statements": [by_id[s] for s in order if s in by_id] or list(by_id.values()),
             }
         )
 
-    exam_stats = stats.compute_exam_statistics(ctx.db, exam)
-    topic_rows = _topic_rows_for_attempt(ctx, attempt)
+    exam_stats = stats.stored_statistics(ctx.db, exam)
+    topic_rows = _topic_rows_for_attempt(attempt, questions, exam_stats)
     return templates.page(
         ctx,
         "survival/result.html",
@@ -387,39 +386,33 @@ def result(attempt_id: int, ctx: PageContext = Depends(get_context)):
     )
 
 
-def _topic_rows_for_attempt(ctx: PageContext, attempt: Attempt) -> list[dict]:
+def _topic_rows_for_attempt(attempt: Attempt, questions: dict, exam_stats) -> list[dict]:
     """Per-topic accuracy for this one sitting, next to the cohort's."""
     buckets: dict[int, list[int]] = defaultdict(lambda: [0, 0])
+    topics: dict[int, dict] = {}
     for answer in attempt.answers:
-        question = ctx.db.get(Question, answer.question_id)
-        if question is None or question.topic_id is None:
+        topic = (questions.get(answer.exam_question_id) or {}).get("topic")
+        if topic is None:
             continue
-        bucket = buckets[question.topic_id]
+        topics[topic["id"]] = topic
         correctness = answer.per_statement_correct or {}
-        bucket[0] += sum(1 for hit in correctness.values() if hit)
-        bucket[1] += len(correctness)
+        buckets[topic["id"]][0] += sum(1 for hit in correctness.values() if hit)
+        buckets[topic["id"]][1] += len(correctness)
 
-    exam_stats = ctx.db.scalars(
-        select(ExamStatistics).where(ExamStatistics.exam_id == attempt.exam_id)
-    ).first()
     cohort = (exam_stats.topic_breakdown if exam_stats else {}) or {}
-
-    rows = []
-    for topic_id, (correct, seen) in buckets.items():
-        topic = ctx.db.get(Topic, topic_id)
-        if topic is None or not seen:
-            continue
-        rows.append(
-            {
-                "topic": topic,
-                "name": topic.name(ctx.locale),
-                "color": topic.color,
-                "accuracy": correct / seen,
-                "correct": correct,
-                "seen": seen,
-                "cohort": (cohort.get(str(topic_id)) or {}).get("accuracy"),
-            }
-        )
+    rows = [
+        {
+            "topic": topics[topic_id],
+            "name": topics[topic_id]["name"],
+            "color": topics[topic_id]["color"],
+            "accuracy": correct / seen,
+            "correct": correct,
+            "seen": seen,
+            "cohort": (cohort.get(str(topic_id)) or {}).get("accuracy"),
+        }
+        for topic_id, (correct, seen) in buckets.items()
+        if seen
+    ]
     rows.sort(key=lambda r: r["accuracy"])
     return rows
 
@@ -443,5 +436,5 @@ def standings(slug: str, ctx: PageContext = Depends(get_context)):
         exam=exam,
         rows=rows,
         flags=flags,
-        exam_stats=stats.compute_exam_statistics(ctx.db, exam),
+        exam_stats=stats.stored_statistics(ctx.db, exam),
     )

@@ -12,18 +12,20 @@ Two audiences:
 from __future__ import annotations
 
 import statistics
+import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from math import sqrt
 
-from sqlalchemy import and_, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, case, func, select, update
+from sqlalchemy.orm import Session, joinedload, lazyload
 
 from app.db import utcnow
 from app.models.analytics import DailyActivity, ExamStatistics, RatingChange, TopicMastery
 from app.models.attempt import Attempt, AttemptAnswer
 from app.models.content import Question, Topic
-from app.models.enums import AttemptStatus, ExamMode
+from app.models.enums import AttemptStatus, ExamMode, QuestionType
 from app.models.exam import Exam, ExamQuestion
 from app.models.user import User
 
@@ -166,8 +168,18 @@ class TopicInsight:
         return round(self.recent_accuracy - self.accuracy, 4)
 
 
+# Everybody's figure is asked for on every student's page, and adds up all students.
+BASELINE_SECONDS = 300
+_baseline: dict[str, tuple[float, dict[int, float]]] = {}
+
+
 def cohort_topic_accuracy(db: Session) -> dict[int, float]:
-    """Platform-wide accuracy per topic, used as the comparison baseline."""
+    """Platform-wide accuracy per topic, used as the comparison baseline. Up to five
+    minutes old."""
+    key = str(db.get_bind().url)
+    known = _baseline.get(key)
+    if known and time.monotonic() - known[0] < BASELINE_SECONDS:
+        return known[1]
     rows = db.execute(
         select(
             TopicMastery.topic_id,
@@ -180,6 +192,7 @@ def cohort_topic_accuracy(db: Session) -> dict[int, float]:
         seen = float(seen or 0)
         if seen > 0:
             baseline[topic_id] = float(correct or 0) / seen
+    _baseline[key] = (time.monotonic(), baseline)
     return baseline
 
 
@@ -260,6 +273,7 @@ def participant_summary(db: Session, user: User) -> ParticipantSummary:
             select(Attempt)
             .where(Attempt.user_id == user.id, MARKED)
             .order_by(Attempt.submitted_at)
+            .options(lazyload(Attempt.answers))
         )
     )
     summary.attempts = len(attempts)
@@ -368,15 +382,21 @@ def weakest_statements(db: Session, user: User, limit: int = 10) -> list[dict]:
 # --------------------------------------------------------------------------- #
 # Exam-level item analysis
 # --------------------------------------------------------------------------- #
+def stored_statistics(db: Session, exam: Exam) -> ExamStatistics | None:
+    """What pages show. Computed in the background (services/closing.py), except for a
+    practice set, which has one sitting."""
+    if exam.mode is ExamMode.PRACTICE:
+        return compute_exam_statistics(db, exam)
+    return db.scalars(select(ExamStatistics).where(ExamStatistics.exam_id == exam.id)).first()
+
+
 def compute_exam_statistics(db: Session, exam: Exam) -> ExamStatistics:
-    """Cohort summary plus classical item analysis, cached on the exam."""
-    attempts = list(
-        db.scalars(
-            select(Attempt).where(
-                Attempt.exam_id == exam.id, MARKED
-            )
-        )
-    )
+    """Cohort summary plus classical item analysis, stored for the exam.
+
+    The database adds up the answers: 20,000 sittings have a million of them. Never call
+    this from a page of a student.
+    """
+    db.flush()
     row = db.scalars(select(ExamStatistics).where(ExamStatistics.exam_id == exam.id)).first()
     if row is None:
         row = ExamStatistics(exam_id=exam.id)
@@ -384,23 +404,27 @@ def compute_exam_statistics(db: Session, exam: Exam) -> ExamStatistics:
         db.flush()
 
     row.computed_at = utcnow()
-    row.participants = len(attempts)
-    if not attempts:
+    results = db.execute(
+        select(Attempt.raw_score, Attempt.percent).where(Attempt.exam_id == exam.id, MARKED)
+    ).all()
+    row.participants = len(results)
+    if not results:
+        row.mean_score = row.median_score = row.stdev_score = row.max_score = row.min_score = 0.0
         row.histogram = [0] * 21
         row.topic_breakdown = {}
         row.question_stats = {}
         return row
 
-    percents = [a.percent for a in attempts]
-    scores = [a.raw_score for a in attempts]
+    scores = [score for score, _ in results]
+    total_sd = statistics.pstdev(scores) if len(scores) > 1 else 0.0
     row.mean_score = round(statistics.fmean(scores), 3)
     row.median_score = round(statistics.median(scores), 3)
-    row.stdev_score = round(statistics.pstdev(scores), 3) if len(scores) > 1 else 0.0
+    row.stdev_score = round(total_sd, 3)
     row.max_score = round(max(scores), 3)
     row.min_score = round(min(scores), 3)
 
     histogram = [0] * 21
-    for percent in percents:
+    for _, percent in results:
         histogram[min(20, max(0, int(percent // 5)))] += 1
     row.histogram = histogram
 
@@ -408,84 +432,110 @@ def compute_exam_statistics(db: Session, exam: Exam) -> ExamStatistics:
     # point-biserial correlation between scoring on this item and scoring
     # overall, which is the standard measure of whether an item separates strong
     # candidates from weak ones. Negative `d` means the item is misbehaving.
-    totals = {a.id: a.raw_score for a in attempts}
-    total_values = list(totals.values())
-    total_sd = statistics.pstdev(total_values) if len(total_values) > 1 else 0.0
-    total_mean = statistics.fmean(total_values)
-
-    by_question: dict[int, list[tuple[float, float]]] = defaultdict(list)
-    topic_hits: dict[int, list[int]] = defaultdict(lambda: [0, 0])  # [correct, seen]
-
-    for attempt in attempts:
-        for answer in attempt.answers:
-            fraction = answer.awarded_points / answer.max_points if answer.max_points else 0.0
-            by_question[answer.question_id].append((fraction, totals[attempt.id]))
-            question = db.get(Question, answer.question_id)
-            if question and question.topic_id:
-                bucket = topic_hits[question.topic_id]
-                correctness = answer.per_statement_correct or {}
-                bucket[0] += sum(1 for hit in correctness.values() if hit)
-                bucket[1] += len(correctness)
+    fraction = case(
+        (AttemptAnswer.max_points > 0, AttemptAnswer.awarded_points / AttemptAnswer.max_points),
+        else_=0.0,
+    )
+    of_exam = (Attempt.exam_id == exam.id, MARKED)
+    sums = db.execute(
+        select(
+            AttemptAnswer.question_id,
+            func.count(),
+            func.avg(fraction),
+            func.avg(fraction * fraction),
+            func.avg(fraction * Attempt.raw_score),
+            func.avg(Attempt.raw_score),
+            func.sum(AttemptAnswer.correct_count),
+            func.sum(AttemptAnswer.statement_count),
+        )
+        .join(Attempt, Attempt.id == AttemptAnswer.attempt_id)
+        .where(*of_exam)
+        .group_by(AttemptAnswer.question_id)
+    ).all()
+    questions = {
+        q.id: q for q in db.scalars(select(Question).where(Question.id.in_([r[0] for r in sums])))
+    }
 
     question_stats: dict[str, dict] = {}
-    for question_id, pairs in by_question.items():
-        fractions = [p for p, _ in pairs]
-        p_value = round(statistics.fmean(fractions), 4)
+    topic_hits: dict[int, list[int]] = defaultdict(lambda: [0, 0])  # [correct, seen]
+    choices = []
+    for question_id, n, mean, square, product, mean_total, correct, seen in sums:
+        mean = float(mean)
+        spread = float(square) - mean * mean
         discrimination = None
-        if total_sd > 0 and len(pairs) > 2:
-            item_sd = statistics.pstdev(fractions)
-            if item_sd > 0:
-                item_mean = statistics.fmean(fractions)
-                covariance = statistics.fmean(
-                    [(f - item_mean) * (t - total_mean) for f, t in pairs]
-                )
-                discrimination = round(covariance / (item_sd * total_sd), 4)
-        question_stats[str(question_id)] = {
-            "p": p_value,
-            "d": discrimination,
-            "n": len(pairs),
-        }
-        question = db.get(Question, question_id)
-        if question is not None:
-            question.p_value = p_value
-            question.discrimination = discrimination
-            question.times_used = len(pairs)
+        # Below this the spread is only the rounding of equal marks.
+        if total_sd > 0 and n > 2 and spread > 1e-12:
+            covariance = float(product) - mean * float(mean_total)
+            discrimination = round(covariance / (sqrt(spread) * total_sd), 4)
+        question_stats[str(question_id)] = {"p": round(mean, 4), "d": discrimination, "n": n}
+        question = questions.get(question_id)
+        if question is None:
+            continue
+        question.p_value = round(mean, 4)
+        question.discrimination = discrimination
+        question.times_used = n
+        if question.topic_id and question.question_type is QuestionType.TF_BLOCK:
+            topic_hits[question.topic_id][0] += int(correct or 0)
+            topic_hits[question.topic_id][1] += int(seen or 0)
+        elif question.topic_id and question.question_type in (
+            QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI,
+        ):
+            choices.append(question_id)
+
+    # For choice questions the counts are of marks. Whether each box was right is only in
+    # the answer itself.
+    if choices:
+        for question_id, correctness in db.execute(
+            select(AttemptAnswer.question_id, AttemptAnswer.per_statement_correct)
+            .join(Attempt, Attempt.id == AttemptAnswer.attempt_id)
+            .where(*of_exam, AttemptAnswer.question_id.in_(choices))
+            .execution_options(yield_per=5000)
+        ):
+            bucket = topic_hits[questions[question_id].topic_id]
+            bucket[0] += sum(1 for hit in (correctness or {}).values() if hit)
+            bucket[1] += len(correctness or {})
 
     row.question_stats = question_stats
     row.topic_breakdown = {
         str(topic_id): {"accuracy": round(correct / seen, 4) if seen else 0.0, "n": seen}
         for topic_id, (correct, seen) in topic_hits.items()
     }
+    db.flush()
     return row
 
 
-def rank_attempts(db: Session, exam: Exam) -> list[Attempt]:
-    """Assign rank and percentile to every scored attempt on an exam.
+def update_many(db: Session, model, rows: list[dict]) -> None:
+    """Update rows by primary key without loading them; loaded ones are read again."""
+    for at in range(0, len(rows), 2000):
+        db.execute(update(model), rows[at:at + 2000])
+    changed = {row["id"] for row in rows}
+    for thing in list(db.identity_map.values()):
+        if isinstance(thing, model) and thing.id in changed:
+            db.expire(thing, [key for key in rows[0] if key != "id"])
+
+
+def rank_attempts(db: Session, exam: Exam) -> int:
+    """Assign rank and percentile to every scored attempt on an exam. Returns their number.
 
     Ties share the best rank. Percentile is the fraction of the field a
     participant finished at or above.
     """
-    attempts = list(
-        db.scalars(
-            select(Attempt).where(
-                Attempt.exam_id == exam.id, MARKED
-            )
-        )
-    )
-    if not attempts:
-        return []
-
-    attempts.sort(key=lambda a: (-a.raw_score, a.submitted_at or utcnow()))
-    total = len(attempts)
-    rank = 0
-    previous_score = None
-    for index, attempt in enumerate(attempts, start=1):
-        if attempt.raw_score != previous_score:
-            rank = index
-            previous_score = attempt.raw_score
-        attempt.rank = rank
-        attempt.percentile = round((total - rank + 1) / total * 100, 2)
-    return attempts
+    db.flush()
+    scores = db.execute(
+        select(Attempt.id, Attempt.raw_score, Attempt.rank, Attempt.percentile)
+        .where(Attempt.exam_id == exam.id, MARKED)
+        .order_by(Attempt.raw_score.desc())
+    ).all()
+    total, rank, previous, rows = len(scores), 0, None, []
+    for index, (attempt_id, score, old_rank, old_percentile) in enumerate(scores, start=1):
+        if score != previous:
+            rank, previous = index, score
+        percentile = round((total - rank + 1) / total * 100, 2)
+        if (rank, percentile) != (old_rank, old_percentile):
+            rows.append({"id": attempt_id, "rank": rank, "percentile": percentile})
+    if rows:
+        update_many(db, Attempt, rows)
+    return total
 
 
 def leaderboard(db: Session, limit: int = 100, school_id: int | None = None) -> list[User]:
@@ -506,6 +556,8 @@ def exam_leaderboard(db: Session, exam: Exam, limit: int = 200) -> list[Attempt]
             select(Attempt)
             .where(Attempt.exam_id == exam.id, MARKED)
             .order_by(Attempt.raw_score.desc(), Attempt.submitted_at)
+            # The answers of 200 students are not shown, so they are not read.
+            .options(lazyload(Attempt.answers), joinedload(Attempt.user).joinedload(User.school))
             .limit(limit)
         )
     )

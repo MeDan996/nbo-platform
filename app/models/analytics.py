@@ -5,6 +5,7 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    Boolean,
     Date,
     Float,
     ForeignKey,
@@ -133,3 +134,21 @@ class AttemptMetrics(Base):
     computed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     summary: Mapped[dict] = mapped_column(JSON, default=dict)
     questions: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class ExamClosing(Base):
+    """A request to close an exam, and how it went. See services/closing.py."""
+
+    __tablename__ = "exam_closings"
+
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id", ondelete="CASCADE"), index=True)
+    requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    requested_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    apply_ratings: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Whoever works on it holds the lease; if it runs out, somebody else begins again.
+    lease_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    tries: Mapped[int] = mapped_column(Integer, default=0)
+    step: Mapped[str | None] = mapped_column(String(20))
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    error: Mapped[str | None] = mapped_column(String(40))
+    report: Mapped[dict] = mapped_column(JSON, default=dict)

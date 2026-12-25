@@ -164,7 +164,8 @@ def test_a_large_exam_is_not_compared_and_says_so(client, db, exam, monkeypatch)
     monkeypatch.setattr(anticheat, "MOST_COMPARED", 1)
     sit(db, exam, "one", right=lambda n: n > 11), sit(db, exam, "two", right=lambda n: n > 11)
     sign_in(client, make_user(db, "boss", role=Role.ADMIN))
-    page = client.post(f"/admin/exams/{exam.id}/finalise?lang=en")
+    client.post(f"/admin/exams/{exam.id}/finalise")
+    page = client.get(f"/admin/exams/{exam.id}/closing?lang=en")
     assert "were not compared between students" in page.text
     assert db.query(CheatFlag).filter_by(rule="answer_similarity").count() == 0
 

@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (512 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (529 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -84,6 +84,12 @@ question are not recognised as duplicates; review error messages are in English 
   Practice is marked at once, and a page that needs the marks earlier calls
   `exam_engine.mark_attempt`. Figures must use `stats.MARKED`, or a waiting sitting counts as 0.
   Never add work to `submit_attempt`.
+- **Closing an exam** is a job (`services/closing.py`, table `exam_closings`): sweep, mark,
+  compare, rank, rate, statistics. Each step can be repeated. The same thread brings ranks and
+  statistics up to date when an exam is over or a sitting is voided. **Pages only read**
+  `stats.stored_statistics`; never compute figures of a whole exam in a page.
+- `services/paper.py` keeps the finished questions of an exam in memory for a minute, for all
+  students. It contains the key: use it only where results are released.
 - Exams have a window, a duration, attempts, rated or not, shuffling of questions and
   statements, allowed grades and schools, and enrolment.
 - IBO partial-credit curve for true/false blocks (`services/scoring.py`).
@@ -256,7 +262,7 @@ and each opening is logged.
   everyone, strongest and weakest topics (with enough data only), a calendar of activity,
   and the questions they most often get wrong.
 - Results show marks, rank, percentile, distribution, and each topic against the others who
-  sat it. Rating follows the Codeforces method, applied when an exam is finalised.
+  sat it. Rating follows the Codeforces method, applied when an exam is closed.
 - Leaderboard of the 100 best by rating, with a filter by school.
 - Organisers see difficulty and discrimination for each question.
 
@@ -269,7 +275,7 @@ and each opening is logged.
 | S3 | Progress is shown in per cent, so an easier exam looks like improvement |
 | S4 | Voiding a sitting does not remove it from topic accuracy or activity |
 | S5 | Practice and exams are mixed in topic accuracy, and so is everyone's baseline |
-| S6 | Exam statistics are computed again each time someone opens a result. This will be slow with many students |
+| S6 | Fixed on 25 Dec (#63). The student's own statistics page still makes 65 queries |
 | S7 | Public profiles show a student's accuracy by topic to anyone, without signing in |
 | S8 | Average times mix figures from before and after the M1 fix |
 

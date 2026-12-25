@@ -34,7 +34,8 @@
     </div>
     <div class="card">
       <h2 style="font-size:19px">{{ t('results.distribution') }}</h2>
-      {% if exam_stats.histogram %}
+      {% if not exam_stats %}<p class="text-muted">{{ t('results.not_ready') }}</p>
+      {% elif exam_stats.histogram %}
         {{ histogram(exam_stats.histogram, my_bucket) }}
         <div class="text-small text-muted" style="margin-top:10px">
           {{ t('results.cohort_average') }}: {{ exam_stats.mean_score | points }} ·
@@ -47,7 +48,6 @@
   <h2 style="font-size:20px">{{ t('survival.review') }}</h2>
   {% for item in review %}
   {% set q = item.question %}
-  {% set tr = q.tr(locale) %}
   <article class="question-card" style="margin-bottom:16px">
     <header class="question-head">
       <span class="question-number">{{ item.index }}</span>
@@ -60,16 +60,16 @@
           {{ item.answer.correct_count }}/{{ item.answer.statement_count }}
         </span>
       {% endif %}
-      {% if q.topic %}<span class="badge badge-outline">{{ q.topic.name(locale) }}</span>{% endif %}
+      {% if q.topic %}<span class="badge badge-outline">{{ q.topic.name }}</span>{% endif %}
     </header>
 
-    <div class="question-body">{{ (tr.stem if tr else '') | md | safe }}</div>
+    <div class="question-body">{{ q.stem | safe }}</div>
 
     {% if q.figures %}
     <div class="question-figures">
       {% for figure in q.figures %}
-      <figure class="figure"><img src="/media/{{ figure.path_for(q.display_locale(locale) or locale) }}" alt="{{ figure.alt(locale) }}" loading="lazy">
-        {% if figure.caption(locale) %}<figcaption>{{ figure.caption(locale) }}</figcaption>{% endif %}
+      <figure class="figure"><img src="/media/{{ figure.path }}" alt="{{ figure.alt }}" loading="lazy">
+        {% if figure.caption %}<figcaption>{{ figure.caption }}</figcaption>{% endif %}
       </figure>
       {% endfor %}
     </div>
@@ -77,11 +77,11 @@
 
     <div class="statements">
       {% for statement in item.statements %}
-      {% set given = item.answer.response.get(statement.id | string) %}
-      {% set hit = item.answer.per_statement_correct.get(statement.id | string) %}
+      {% set given = item.answer.response.get(statement.id) %}
+      {% set hit = item.answer.per_statement_correct.get(statement.id) %}
       <div class="statement {{ 'correct' if hit else 'incorrect' }}">
         <div class="st-label">{{ 'ABCDEFGH'[loop.index0] }}</div>
-        <div class="st-text">{{ statement.text(locale) | md | safe }}</div>
+        <div class="st-text">{{ statement.text | safe }}</div>
         <div class="tf-group" style="flex-direction:column;align-items:flex-end;gap:2px">
           <span class="text-small text-muted">{{ t('results.your_answer') }}:
             <b>{% if given is true %}{{ t('survival.true') }}
@@ -90,18 +90,18 @@
           <span class="text-small">{{ t('results.correct_answer') }}:
             <b>{{ t('survival.true') if statement.is_true else t('survival.false') }}</b></span>
         </div>
-        {% if statement.explanation(locale) %}
+        {% if statement.explanation %}
           <div class="explanation">
-            <b>{{ t('results.explanation') }}.</b> {{ statement.explanation(locale) | md | safe }}
+            <b>{{ t('results.explanation') }}.</b> {{ statement.explanation | safe }}
           </div>
         {% endif %}
       </div>
       {% endfor %}
     </div>
 
-    {% if tr and tr.general_explanation %}
+    {% if q.explanation %}
       <div style="padding:0 24px 20px">
-        <div class="panel panel-info">{{ tr.general_explanation | md | safe }}</div>
+        <div class="panel panel-info">{{ q.explanation | safe }}</div>
       </div>
     {% endif %}
   </article>
