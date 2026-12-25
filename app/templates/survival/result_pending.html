@@ -22,3 +22,7 @@
   </div>
 </div>
 {% endblock %}
+{% block scripts %}
+{% if attempt %}{# Removes the answers this browser may still keep for the finished sitting. #}
+<script src="{{ asset('static/js/exam-store.js') }}" data-user="{{ attempt.user_id }}" data-finished="{{ attempt.id }}"></script>{% endif %}
+{% endblock %}
