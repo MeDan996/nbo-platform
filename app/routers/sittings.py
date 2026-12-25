@@ -11,7 +11,7 @@ from app.models.attempt import Attempt
 from app.models.exam import Exam
 from app.models.user import User
 from app.responses import redirect
-from app.services import exam_metrics
+from app.services import exam_engine, exam_metrics
 from app.services.auth import require_admin
 from app.templating import PageContext, get_context, templates
 
@@ -113,6 +113,7 @@ def timeline(attempt_id: int, ctx: PageContext = Depends(get_context)):
     attempt = ctx.db.get(Attempt, attempt_id)
     if attempt is None:
         raise HTTPException(status_code=404, detail="common.not_found")
+    exam_engine.mark_attempt(ctx.db, attempt)
     summary, questions = exam_metrics.for_view(ctx.db, attempt)
     recorded = bool(summary.get("recorded"))
     return templates.page(

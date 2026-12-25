@@ -97,7 +97,7 @@ def seed(students: int, questions: int, minutes: int, finished: int = 0) -> None
             part = ids[at:at + 200]
             db.execute(insert(Attempt), [
                 {"exam_id": exam.id, "user_id": uid, "status": AttemptStatus.SUBMITTED,
-                 "started_at": now - timedelta(hours=1), "submitted_at": now,
+                 "started_at": now - timedelta(hours=1), "submitted_at": now, "graded_at": now,
                  "max_score": float(questions), "question_order": [], "seen_ips": [],
                  "raw_score": rng.uniform(0, questions)}
                 for uid in part

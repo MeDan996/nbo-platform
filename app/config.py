@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     # Requests that are worked on at the same time by one process. Each may hold a database
     # connection, so processes x (this + 5) has to stay below what Postgres allows (100).
     request_slots: int = 30
+    # Marks finished exams in the background. 0 turns it off: then they are marked when
+    # someone opens the result or an organiser closes the exam.
+    marking_workers: int = 1
     # Computes the measures of finished exams in the background. 0 turns it off.
     metrics_workers: int = 1
     # The Azure OpenAI deployment that features such as the editor's translate

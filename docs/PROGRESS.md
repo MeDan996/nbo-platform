@@ -16,7 +16,7 @@ issue, test and migration figures are out of date.
 
 **State**
 
-- Production (`master`, `ae29141`, promoted 25 Dec) has everything built so far. The open
+- Production (`master`, `e936b1c`, promoted 25 Dec) has everything built so far. The open
   issues are the plan, #56 to #95. `dev` is ahead of `master` only by notes.
 - Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
@@ -61,9 +61,11 @@ issue, test and migration figures are out of date.
   question bank.
 - Measures of each sitting (issue 82) and a timeline page for any student (part of 83) are in
   production since 25 Dec: Administration, an exam, "Students".
-- The load test (issue 60) and the repair of the freeze it found (`app/gate.py`) are on `dev`
-  since 25 Dec. **Production still freezes for 30 s at about 40 requests at once.**
-- 500 tests pass, 2 are skipped. One migration head: `f3b4c5d6e7a8`.
+- The load test (issue 60) and the repair of the freeze it found (`app/gate.py`) are in production
+  since 25 Dec.
+- Background marking (issue 62) is on `dev` since 25 Dec, with a repair of the "Students" list,
+  which failed for exams with sittings from before 24 Dec or not measured yet.
+- 512 tests pass, 2 are skipped. One migration head: `a4c5d6e7f8b9`.
 
 **Working on the next issues**
 

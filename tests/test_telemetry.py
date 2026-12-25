@@ -202,6 +202,7 @@ def test_submitting_brings_along_what_was_not_sent(client, db, sitting):
     })})
     db.refresh(sitting)
     assert sitting.status is AttemptStatus.SUBMITTED
+    exam_engine.mark_attempt(db, sitting)
     assert sitting.raw_score == 2.0 and sitting.focus_losses == 1
 
 

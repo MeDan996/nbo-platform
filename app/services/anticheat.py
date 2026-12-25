@@ -577,9 +577,6 @@ def analyse_attempt(db: Session, attempt: Attempt) -> list[CheatFlag]:
                 )
             )
 
-    # 4. Answer-pattern collusion.
-    flags.extend(detect_collusion(db, attempt))
-
     recompute_risk(db, attempt)
     return [f for f in flags if f is not None]
 
@@ -633,41 +630,44 @@ def similarity_index(a: dict[str, tuple], b: dict[str, tuple]) -> dict:
     }
 
 
-def detect_collusion(db: Session, attempt: Attempt, min_errors: int = 6) -> list[CheatFlag]:
-    """Compare this attempt against others on the same exam."""
-    exam = attempt.exam
+# Comparing everybody with everybody takes four times as long for twice as many students, and
+# the index finds too many coincidences in a large exam. Issue 84 brings a better method.
+MOST_COMPARED = 300
+
+
+def compare_sittings(db: Session, exam: Exam, min_errors: int = 6) -> bool:
+    """Look for matching wrong answers among all sittings of an exam that is being closed.
+
+    Of each pair the later sitting gets the flag. Safe to run again. Returns False if the
+    exam is too large.
+    """
     if not exam.policy("detect_collusion", True):
-        return []
+        return True
+    finished = [
+        Attempt.exam_id == exam.id,
+        Attempt.status.in_([AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED, AttemptStatus.GRADED]),
+    ]
+    if (db.scalar(select(func.count(Attempt.id)).where(*finished)) or 0) > MOST_COMPARED:
+        return False
 
-    mine = _response_vector(list(attempt.answers))
-    if len(mine) < 8:
-        return []
-
-    others = db.scalars(
-        select(Attempt).where(
-            Attempt.exam_id == attempt.exam_id,
-            Attempt.id != attempt.id,
-            Attempt.status.in_(
-                [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED, AttemptStatus.GRADED]
-            ),
-        )
-    )
-
-    flags: list[CheatFlag] = []
-    for other in others:
-        stats = similarity_index(mine, _response_vector(list(other.answers)))
-        if stats["errors_in_common"] < min_errors or stats["index"] < 1.0:
+    earlier: list[tuple[Attempt, dict]] = []
+    for attempt in db.scalars(
+        select(Attempt).where(*finished).order_by(Attempt.submitted_at, Attempt.id)
+    ):
+        mine = _response_vector(list(attempt.answers))
+        if len(mine) < 8:
             continue
-
-        severity = FlagSeverity.HIGH if stats["index"] >= 2.0 else FlagSeverity.MEDIUM
-        # Neighbours on one mobile network share an address, so only the browser counts.
-        shared_context = bool(
-            attempt.browser_mark and attempt.browser_mark == other.browser_mark
-        )
-        if shared_context:
-            severity = FlagSeverity.CRITICAL
-
-        flags.append(
+        found = False
+        for other, theirs in earlier:
+            stats = similarity_index(mine, theirs)
+            if stats["errors_in_common"] < min_errors or stats["index"] < 1.0:
+                continue
+            found = True
+            severity = FlagSeverity.HIGH if stats["index"] >= 2.0 else FlagSeverity.MEDIUM
+            # Neighbours on one mobile network share an address, so only the browser counts.
+            same_browser = bool(attempt.browser_mark and attempt.browser_mark == other.browser_mark)
+            if same_browser:
+                severity = FlagSeverity.CRITICAL
             raise_flag(
                 db,
                 attempt=attempt,
@@ -677,10 +677,12 @@ def detect_collusion(db: Session, attempt: Attempt, min_errors: int = 6) -> list
                 rule="answer_similarity",
                 severity=severity,
                 message="matching_wrong_answers_with_another_participant",
-                details={**stats, "other_attempt_id": other.id, "shared_context": bool(shared_context)},
+                details={**stats, "other_attempt_id": other.id, "shared_context": same_browser},
             )
-        )
-    return flags
+        if found:
+            recompute_risk(db, attempt)
+        earlier.append((attempt, mine))
+    return True
 
 
 def registration_signals(db: Session, ip: str, fingerprint: str | None) -> list[dict]:

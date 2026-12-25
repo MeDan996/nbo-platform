@@ -124,15 +124,18 @@ async def lifespan(_app: FastAPI):
     _assign_section_groups()
     _bootstrap_admin()
     from app.db import SessionLocal
-    from app.services import exam_metrics
+    from app.services import exam_metrics, marking
     from app.services.imports import worker
 
     worker.start(SessionLocal)
+    if settings.marking_workers:
+        marking.start(SessionLocal)
     if settings.metrics_workers:
         exam_metrics.start(SessionLocal)
     log.info("NBO platform ready (db=%s)", engine.url)
     yield
     worker.stop()
+    marking.stop()
     exam_metrics.stop()
 
 

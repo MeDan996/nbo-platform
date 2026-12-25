@@ -16,7 +16,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
@@ -28,6 +28,8 @@ from app.models.exam import Exam, ExamQuestion
 from app.models.user import User
 
 SCORED_STATUSES = (AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED, AttemptStatus.GRADED)
+# Finished and marked. One that is still waiting to be marked has no score, not a score of 0.
+MARKED = and_(Attempt.status.in_(SCORED_STATUSES), Attempt.graded_at.is_not(None))
 # Weight given to the newest sitting when updating the rolling accuracy figure.
 EMA_ALPHA = 0.35
 
@@ -256,7 +258,7 @@ def participant_summary(db: Session, user: User) -> ParticipantSummary:
     attempts = list(
         db.scalars(
             select(Attempt)
-            .where(Attempt.user_id == user.id, Attempt.status.in_(SCORED_STATUSES))
+            .where(Attempt.user_id == user.id, MARKED)
             .order_by(Attempt.submitted_at)
         )
     )
@@ -342,7 +344,7 @@ def weakest_statements(db: Session, user: User, limit: int = 10) -> list[dict]:
     answers = db.scalars(
         select(AttemptAnswer)
         .join(Attempt, Attempt.id == AttemptAnswer.attempt_id)
-        .where(Attempt.user_id == user.id, Attempt.status.in_(SCORED_STATUSES))
+        .where(Attempt.user_id == user.id, MARKED)
         .order_by(AttemptAnswer.id.desc())
         .limit(400)
     )
@@ -371,7 +373,7 @@ def compute_exam_statistics(db: Session, exam: Exam) -> ExamStatistics:
     attempts = list(
         db.scalars(
             select(Attempt).where(
-                Attempt.exam_id == exam.id, Attempt.status.in_(SCORED_STATUSES)
+                Attempt.exam_id == exam.id, MARKED
             )
         )
     )
@@ -466,7 +468,7 @@ def rank_attempts(db: Session, exam: Exam) -> list[Attempt]:
     attempts = list(
         db.scalars(
             select(Attempt).where(
-                Attempt.exam_id == exam.id, Attempt.status.in_(SCORED_STATUSES)
+                Attempt.exam_id == exam.id, MARKED
             )
         )
     )
@@ -502,7 +504,7 @@ def exam_leaderboard(db: Session, exam: Exam, limit: int = 200) -> list[Attempt]
     return list(
         db.scalars(
             select(Attempt)
-            .where(Attempt.exam_id == exam.id, Attempt.status.in_(SCORED_STATUSES))
+            .where(Attempt.exam_id == exam.id, MARKED)
             .order_by(Attempt.raw_score.desc(), Attempt.submitted_at)
             .limit(limit)
         )
@@ -519,7 +521,7 @@ def global_platform_stats(db: Session) -> dict:
         "exams": int(db.scalar(select(func.count(Exam.id))) or 0),
         "attempts": int(
             db.scalar(
-                select(func.count(Attempt.id)).where(Attempt.status.in_(SCORED_STATUSES))
+                select(func.count(Attempt.id)).where(MARKED)
             )
             or 0
         ),

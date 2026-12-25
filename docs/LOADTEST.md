@@ -55,6 +55,11 @@ heavy test for an attack: tell them beforehand.
   the previous save and all retries.
 - If the report says that the tester itself was overloaded, the waiting times are too bad.
 
+## Comparing two versions
+
+Run the old and the new code in turn on the same machine, twice. A shared machine can be twice
+as slow on another day, so a comparison with an older report proves nothing.
+
 ## What it does not show
 
 - Compressing time keeps the number of requests a second, but not the number of rows or open
