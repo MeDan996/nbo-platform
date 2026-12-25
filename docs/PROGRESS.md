@@ -16,7 +16,7 @@ issue, test and migration figures are out of date.
 
 **State**
 
-- Production (`master`, `906076f`, promoted 24 Dec) has everything built so far. The open
+- Production (`master`, `ae29141`, promoted 25 Dec) has everything built so far. The open
   issues are the plan, #56 to #95. `dev` is ahead of `master` only by notes.
 - Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
@@ -53,14 +53,14 @@ issue, test and migration figures are out of date.
 - Exam measurement (M1-M8 in [AGENTS.md](../AGENTS.md)) was rebuilt, in production since 24 Dec:
   event stream in `services/telemetry.py`, player in `static/js/exam.js`. The same change
   fixed answers lost when given quickly one after another, and the Next button.
-- Addresses and devices no longer refuse anyone (issue 61), on `dev` since 24 Dec. In
+- Addresses and devices no longer refuse anyone (issue 61), in production since 25 Dec. In
   production check Administration, Networks: it shows whether the site sees real addresses
   or Railway's own (then set `NBO_TRUSTED_PROXY_HOPS`).
 - Questions are closed for practice until a reviewer opens them (`services/practice_pool.py`),
   in production since 24 Dec. **Practice stays empty until reviewers open questions** in the
   question bank.
-- Measures of each sitting (issue 82) and a timeline page for any student (part of 83) are on
-  `dev` since 25 Dec: Administration, an exam, "Students".
+- Measures of each sitting (issue 82) and a timeline page for any student (part of 83) are in
+  production since 25 Dec: Administration, an exam, "Students".
 - 477 tests pass, 2 are skipped. One migration head: `e2a3b4c5d6f7`.
 
 **Working on the next issues**
