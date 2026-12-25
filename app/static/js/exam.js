@@ -4,7 +4,8 @@
  * Design rules, in priority order:
  *  1. Never lose an answer. Every change is queued and retried until the server
  *     confirms it; the queue survives a dropped connection and is flushed again
- *     on reconnect and on page hide.
+ *     on reconnect and on page hide. It is also kept on the device
+ *     (exam-store.js), so that it survives a reload.
  *  2. Never trust the client clock. The countdown ticks locally for smoothness
  *     but is re-synchronised against the server's authoritative deadline, so a
  *     changed system clock or a sleeping laptop cannot buy extra time.
@@ -15,13 +16,14 @@
  *     between them is a class toggle, not a network request.
  */
 /* Called by exam-paper.js once the questions are on the page. */
-window.NBO_EXAM = function (openedAt) {
+window.NBO_EXAM = function (openedAt, data, fill) {
   "use strict";
 
   var root = document.getElementById("exam-root");
   if (!root) return;
 
   var ATTEMPT = root.dataset.attemptId;
+  var USER = root.dataset.userId;
   var BASE = "/survival/attempt/" + ATTEMPT;
   var STRINGS = JSON.parse(root.dataset.strings || "{}");
 
@@ -32,21 +34,30 @@ window.NBO_EXAM = function (openedAt) {
   var saveLabel = document.getElementById("save-label");
   var current = 0;
   /* The page came at `openedAt`; getting the questions took a while since then. */
-  var remaining = parseInt(root.dataset.remaining || "0", 10) - Math.round((Date.now() - openedAt) / 1000);
-  var submitted = false;
+  var remaining, endsAt;
+  setRemaining(parseInt(root.dataset.remaining || "0", 10) - Math.round((Date.now() - openedAt) / 1000));
+  var submitted = false;   /* the server has closed the sitting */
+  var finishing = false;   /* the student, or the end of the time, has asked for that */
   var unloading = false;
 
   /* ---------------------------------------------------------------- utils */
   function t(key, fallback) { return STRINGS[key] || fallback || key; }
 
-  function toast(message, isError) {
+  /* Measured on a clock that nobody can set. Counting the ticks of a timer would show too much
+     time after a phone was locked without a connection. */
+  function setRemaining(seconds) {
+    remaining = seconds;
+    endsAt = performance.now() + seconds * 1000;
+  }
+
+  function toast(message, isError, ms) {
     var box = document.getElementById("toasts");
     if (!box) return;
     var el = document.createElement("div");
     el.className = "toast" + (isError ? " err" : "");
     el.textContent = message;
     box.appendChild(el);
-    setTimeout(function () { el.remove(); }, 4000);
+    setTimeout(function () { el.remove(); }, ms || 4000);
   }
 
   /* ----------------------------------------------------------------- sending */
@@ -60,6 +71,44 @@ window.NBO_EXAM = function (openedAt) {
   var notBefore = 0;     /* after a failure: wait until then */
   var timer = null;
   var SIGN_OF_LIFE = 30000;
+  var pageId = (Math.random().toString(36) + Math.random().toString(36)).replace(/0\./g, "").slice(0, 12);
+
+  /* What is kept on the device besides: when an answer was changed, and which changes it builds
+     on ({load of the page: number}), see exam-store.js. */
+  var store = window.NBO_STORE;
+  var changedAt = {};
+  var seen = {};
+  var last = {};         /* the state of each question that was put into the queue last */
+  var storeWorks = store.works();
+
+  function keepAnswers() {
+    storeWorks = store.write(USER, ATTEMPT, pageId, Date.now() + remaining * 1000,
+      Object.keys(pending).map(function (key) {
+        return Object.assign({}, pending[key], { at: changedAt[key] || 0, seen: seen[key] });
+      }));
+  }
+
+  /* Another tab with this exam has taken over what this one had kept, and sends it. */
+  window.addEventListener("storage", function (event) {
+    if (event.key !== store.name(USER, ATTEMPT, pageId) || event.newValue !== null) return;
+    var taken = [];
+    try { taken = JSON.parse(event.oldValue).items; } catch (e) { return; }
+    taken.forEach(function (item) {
+      var mine = pending[item.exam_question_id];
+      if (mine && mine.p === item.p && mine.n === item.n) delete pending[item.exam_question_id];
+    });
+    if (!hasAnswers()) showOffline(false);
+  });
+
+  function hasAnswers() {
+    return Object.keys(pending).some(function (key) { return "response" in pending[key]; });
+  }
+
+  var offlineNote = document.getElementById("offline-note");
+  function showOffline(yes) {
+    if (yes) offlineNote.textContent = t(storeWorks ? "offline_kept" : "offline_unsafe");
+    offlineNote.hidden = !yes;
+  }
 
   function setSaveState(state) {
     if (!saveEl) return;
@@ -79,11 +128,13 @@ window.NBO_EXAM = function (openedAt) {
   }
 
   function queue(examQuestionId, payload) {
+    if (submitted) return;
     /* Always a new object: send() recognises an edit made while the previous state was on
        its way by the entry no longer being the one it sent. */
     pending[examQuestionId] = Object.assign({}, pending[examQuestionId], payload, {
       exam_question_id: parseInt(examQuestionId, 10), p: pageId, n: ++saves
     });
+    keepAnswers();
     if (failures === 0) setSaveState("saving");
     send();
   }
@@ -93,11 +144,11 @@ window.NBO_EXAM = function (openedAt) {
     timer = setTimeout(function () { send(); }, ms);
   }
 
-  /* `last` sends even if a request is on its way: the page may be about to disappear. */
-  function send(last) {
-    if (submitted || (busy && !last)) return;
+  /* `leaving` sends even if a request is on its way: the page may be about to disappear. */
+  function send(leaving) {
+    if (submitted || ((busy || finishing) && !leaving)) return;
     var wait = notBefore - Date.now();
-    if (wait > 0 && !last) { plan(wait); return; }
+    if (wait > 0 && !leaving) { plan(wait); return; }
 
     var keys = Object.keys(pending).slice(0, 40);
     var sent = keys.map(function (key) { return pending[key]; });
@@ -108,7 +159,7 @@ window.NBO_EXAM = function (openedAt) {
       "X-NBO-Fingerprint": window.NBO_FINGERPRINT || ""
     };
     /* A server that is full answers these another time. */
-    if (!sent.length && !last) headers["X-NBO-Can-Wait"] = "1";
+    if (!sent.length && !leaving) headers["X-NBO-Can-Wait"] = "1";
     var control = window.AbortController ? new AbortController() : null;
     var giveUp = setTimeout(function () { if (control) control.abort(); }, 40000);
     busy = true;
@@ -121,13 +172,13 @@ window.NBO_EXAM = function (openedAt) {
     }).then(function (res) {
       if (res.status === 409) {
         return res.json().then(function (data) {
-          submitted = true;
-          window.location.href = data.redirect || BASE + "/result";
+          leaveFor(data.redirect || BASE + "/result");
         });
       }
       if (!res.ok) {
         var problem = new Error("sync: " + res.status);
-        problem.signedOut = res.status === 401;
+        /* 403: another student has signed in in this browser. */
+        problem.signedOut = res.status === 401 || res.status === 403;
         problem.pause = parseInt(res.headers.get("Retry-After"), 10) * 1000 || 0;
         throw problem;
       }
@@ -139,9 +190,11 @@ window.NBO_EXAM = function (openedAt) {
           /* Only if it was not edited again meanwhile. */
           if (pending[key] === sent[i] && settled.indexOf(sent[i].exam_question_id) >= 0) delete pending[key];
         });
+        keepAnswers();
+        showOffline(false);
         events = events.filter(function (e) { return batch.indexOf(e) < 0; });
         keepEvents();
-        remaining = data.seconds_remaining;
+        setRemaining(data.seconds_remaining);
         setClock(data.elapsed_ms);
       });
     }).catch(function (error) {
@@ -153,7 +206,11 @@ window.NBO_EXAM = function (openedAt) {
         setSaveState("signed_out");
         /* Now and then, not at every attempt. */
         if (failures % 4 === 1) toast(t("signed_out"), true);
-      } else if (Object.keys(pending).length) setSaveState("error");
+      } else if (hasAnswers() || !navigator.onLine) {
+        setSaveState("error");
+        /* Not for one lost request. */
+        if (failures > 1 || !navigator.onLine) showOffline(true);
+      }
     }).finally(function () {
       clearTimeout(giveUp);
       busy = false;
@@ -214,15 +271,77 @@ window.NBO_EXAM = function (openedAt) {
     });
   }
 
+  function stateOf(card) {
+    return { response: responseFor(card), flagged: card.dataset.flagged === "1" };
+  }
+
+  /* Without a change only the time is sent: this page may show an old answer, because the
+     student has gone on in another tab. */
   function persist(card) {
     syncCard(card);
     countAnswered();
-    queue(card.dataset.examQuestionId, {
-      response: responseFor(card),
-      seconds_spent: secondsOn(card),
-      flagged: card.dataset.flagged === "1"
-    });
+    var id = card.dataset.examQuestionId;
+    var state = stateOf(card);
+    var text = JSON.stringify(state);
+    if (text === last[id]) state = {};
+    else { last[id] = text; changedAt[id] = Date.now(); }
+    state.seconds_spent = secondsOn(card);
+    queue(id, state);
   }
+
+  /* Puts back what an earlier load of this page could not send. */
+  function restore() {
+    var cardOf = {}, servers = {}, entries = {};
+    cards.forEach(function (card) { cardOf[card.dataset.examQuestionId] = card; });
+    data.order.forEach(function (entry) {
+      if (!cardOf[entry.eq]) return;
+      entries[entry.eq] = entry;
+      servers[entry.eq] = { page: entry.page, seq: entry.seq };
+      seen[entry.eq] = {};
+      if (entry.page) seen[entry.eq][entry.page] = entry.seq;
+      last[entry.eq] = JSON.stringify(stateOf(cardOf[entry.eq]));
+    });
+    var kept = store.collect(USER, ATTEMPT, servers);
+    var back = [], older = [];
+    function number(eq) { return parseInt(cardOf[eq].dataset.index, 10); }
+
+    Object.keys(kept.seconds).forEach(function (eq) {
+      var item = kept.answers[eq];
+      var card = cardOf[eq];
+      var seconds = Math.max(kept.seconds[eq], entries[eq].seconds || 0);
+      if (!item) {
+        card.dataset.seconds = seconds;
+        /* An answer that differs from the newer one: the student should know. */
+        var old = kept.older[eq];
+        if (old && JSON.stringify(old.response) !== JSON.stringify(responseFor(card))) older.push(number(eq));
+        if (seconds > entries[eq].seconds) {
+          pending[eq] = { exam_question_id: +eq, seconds_spent: seconds, p: pageId, n: ++saves };
+        }
+        return;
+      }
+      fill(card, { response: item.response, flagged: item.flagged, seconds: seconds });
+      var button = gridButtons[number(eq) - 1];
+      if (button) button.classList.toggle("flagged", !!item.flagged);
+      var now = JSON.stringify(stateOf(card));
+      if (now !== last[eq]) back.push(number(eq));
+      last[eq] = now;
+      changedAt[eq] = item.at;
+      Object.assign(seen[eq], item.seen);
+      seen[eq][item.p] = item.n;
+      /* With its old number: the same change may still be on its way. */
+      pending[eq] = {
+        exam_question_id: +eq, response: item.response, flagged: item.flagged === true,
+        seconds_spent: seconds, p: item.p, n: item.n
+      };
+    });
+    keepAnswers();
+    if (storeWorks) store.drop(kept.sources);
+    function list(numbers) { return numbers.sort(function (a, b) { return a - b; }).join(", "); }
+    if (back.length) toast(t("restored").replace("{list}", list(back)), false, 10000);
+    if (older.length) toast(t("kept_newer").replace("{list}", list(older)), false, 20000);
+  }
+  store.sweep();
+  restore();
 
   /* True/false buttons */
   document.addEventListener("click", function (event) {
@@ -397,7 +516,7 @@ window.NBO_EXAM = function (openedAt) {
 
   setInterval(function () {
     if (submitted) return;
-    remaining -= 1;
+    remaining = Math.ceil((endsAt - performance.now()) / 1000);
     renderTimer();
     maybeWarn();
     if (remaining <= 0) autoSubmit();
@@ -405,9 +524,7 @@ window.NBO_EXAM = function (openedAt) {
   renderTimer();
 
   function autoSubmit() {
-    if (submitted) return;
-    toast(t("time_up", "Time is up."), true);
-    finish();
+    if (!submitted) finish(true);
   }
 
   /* ---------------------------------------------------------- event stream */
@@ -418,7 +535,6 @@ window.NBO_EXAM = function (openedAt) {
   };
   var keepsDetail = root.dataset.detail === "1";
   var STORE = "nbo-events-" + ATTEMPT;
-  var pageId = (Math.random().toString(36) + Math.random().toString(36)).replace(/0\./g, "").slice(0, 12);
   var seq = 0;
   var events = [];
 
@@ -487,6 +603,7 @@ window.NBO_EXAM = function (openedAt) {
   window.addEventListener("pageshow", function (event) {
     if (!event.persisted) return;
     unloading = submitted = false;
+    if (finishing) goBack();
     count();
     counting = !document.hidden;
     if (!shown) enterQuestion();
@@ -594,21 +711,98 @@ window.NBO_EXAM = function (openedAt) {
     }
   }
 
-  /* The form takes along everything that has not reached the server yet, so the
-     last answer and the last events cannot be overtaken by the submission. */
-  function finish() {
+  /* The submission takes along everything that has not reached the server yet, so the
+     last answer and the last events cannot be overtaken by it. It is a request of this page
+     and not a form: without a connection a form ends on an error page of the browser, and the
+     answers are gone. It is repeated until the server confirms it; a repeat changes nothing. */
+  var waiting = document.getElementById("submit-wait");
+  var waitTitle = document.getElementById("submit-wait-title");
+  var waitText = document.getElementById("submit-wait-text");
+  var retryBtn = document.getElementById("submit-retry");
+  var backBtn = document.getElementById("submit-back");
+  var submission = null;   /* aborts the running request */
+  var tries = 0;
+  var retryTimer = null;
+  var timeUp = false;
+
+  function finish(byTime) {
     if (submitted) return;
+    if (byTime && !timeUp) {
+      timeUp = true;
+      showWaiting(tries ? "submit_late" : "");
+    }
+    if (finishing) return;
+    finishing = true;
     leaveQuestion();
     noteActivity();
-    var form = document.getElementById("submit-form");
-    var field = form.querySelector("[name=payload]");
-    field.value = JSON.stringify({
+    if (modal) modal.hidden = true;
+    tries = 0;
+    showWaiting("");
+    trySubmit();
+  }
+
+  function showWaiting(problem) {
+    waitTitle.textContent = t(timeUp ? "time_up" : "submitting");
+    waitText.textContent = t(problem || (timeUp ? "submitting" : ""), "");
+    retryBtn.hidden = !problem;
+    backBtn.hidden = !problem || timeUp;
+    waiting.hidden = false;
+  }
+
+  /* Back to work until the connection returns. */
+  function goBack() {
+    finishing = false;
+    clearTimeout(retryTimer);
+    if (submission) submission.abort();
+    submission = null;
+    waiting.hidden = true;
+    if (!shown) enterQuestion();
+    notBefore = 0;
+    send();
+  }
+
+  /* The sitting is over, and the server has everything it is going to take. */
+  function leaveFor(url) {
+    submitted = true;
+    store.forget(USER, ATTEMPT);
+    window.location.href = url;
+  }
+
+  function trySubmit() {
+    clearTimeout(retryTimer);
+    if (submitted || !finishing || submission) return;
+    var control = window.AbortController ? new AbortController() : { abort: function () {} };
+    submission = control;
+    var giveUp = setTimeout(function () { control.abort(); }, 40000);
+    var body = new URLSearchParams({ payload: JSON.stringify({
       answers: Object.keys(pending).map(function (key) { return pending[key]; }),
       events: events.slice(-500)
-    });
-    submitted = true;
-    form.submit();
+    }) }).toString();
+    fetch(BASE + "/submit", {
+      method: "POST", body: body, credentials: "same-origin", signal: control.signal,
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
+      keepalive: body.length < 60000
+    }).then(function (res) {
+      if (!res.ok) {
+        var problem = new Error("submit: " + res.status);
+        problem.signedOut = res.status === 401 || res.status === 403;
+        problem.pause = parseInt(res.headers.get("Retry-After"), 10) * 1000 || 0;
+        throw problem;
+      }
+      return res.json().then(function (reply) { leaveFor(reply.redirect); });
+    }).catch(function (error) {
+      if (submission !== control) return;   /* the student went back to the questions */
+      submission = null;
+      tries++;
+      showWaiting(error.signedOut ? "signed_out" : timeUp ? "submit_late" : "submit_waiting");
+      var pause = Math.max(error.pause || 0, Math.min(15000, 400 * Math.pow(2, Math.min(tries, 6))));
+      retryTimer = setTimeout(trySubmit, pause * (0.7 + Math.random() * 0.6));
+    }).finally(function () { clearTimeout(giveUp); });
   }
+
+  retryBtn.addEventListener("click", trySubmit);
+  backBtn.addEventListener("click", goBack);
+  window.addEventListener("online", trySubmit);
 
   /* ------------------------------------------------------------------ init */
   cards.forEach(syncCard);

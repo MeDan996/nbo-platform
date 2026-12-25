@@ -179,6 +179,9 @@ def player(attempt_id: int, ctx: PageContext = Depends(get_context)):
                 "response": given[entry["eq"]].response or {},
                 "flagged": given[entry["eq"]].flagged_for_review,
                 "seconds": given[entry["eq"]].seconds_spent,
+                # Which change of the answer this is, see static/js/exam-store.js.
+                "page": given[entry["eq"]].save_page,
+                "seq": given[entry["eq"]].save_seq,
             }
             for entry in attempt.question_order or []
             if entry["eq"] in given
@@ -341,43 +344,42 @@ def state(attempt_id: int, ctx: PageContext = Depends(get_context)):
 
 @router.post("/attempt/{attempt_id}/submit")
 def submit(
-    attempt_id: int, ctx: PageContext = Depends(get_context), payload: str = Form(default="")
+    request: Request, attempt_id: int, ctx: PageContext = Depends(get_context),
+    payload: str = Form(default=""),
 ):
-    """Finish the sitting. The form also carries whatever the player had not sent yet."""
+    """Finish the sitting, with whatever the page had not sent yet. A repeat changes nothing.
+
+    The exam page asks for JSON, because it repeats this until it hears an answer.
+    """
+    if payload:
+        _save_unsent(request, ctx, attempt_id, payload)
     attempt = _get_attempt(ctx, attempt_id)
     _own_attempt(ctx, attempt)
-    if payload:
-        _save_unsent(ctx, attempt, payload)
     exam_engine.submit_attempt(ctx.db, attempt, auto=False, ip=ctx.ip)
     response = redirect(ctx, f"/survival/attempt/{attempt.id}/result")  # commits
     marking.wake()
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"redirect": response.headers["location"]})
     return response
 
 
-def _save_unsent(ctx: PageContext, attempt: Attempt, payload: str) -> None:
+def _save_unsent(request: Request, ctx: PageContext, attempt_id: int, payload: str) -> None:
+    """In the same way as during the exam: after the end of the time nothing is accepted."""
     try:
         unsent = json.loads(payload)
     except ValueError:
         return
     if not isinstance(unsent, dict):
         return
-    answers = unsent.get("answers")
-    for item in (answers if isinstance(answers, list) else [])[: len(attempt.answers)]:
-        if not isinstance(item, dict) or not isinstance(item.get("response"), dict):
-            continue
-        try:
-            exam_engine.save_answer(
-                ctx.db,
-                attempt,
-                exam_question_id=int(item.get("exam_question_id")),
-                response=item["response"],
-                seconds_spent=item.get("seconds_spent"),
-                flagged=item.get("flagged"),
-                ip=ctx.ip,
-            )
-        except (ExamEngineError, TypeError, ValueError, OverflowError):
-            continue  # too late, or not a question on this paper
-    telemetry.record_batch(ctx.db, attempt, unsent.get("events"), ctx.ip)
+    token = request.cookies.get(settings.session_cookie)
+    try:
+        saving.save(
+            ctx.db, attempt_id, read_session(token) if token else None,
+            unsent.get("answers"), unsent.get("events"), ctx.ip,
+            most=1000,  # a whole paper, if there was no connection all the time
+        )
+    except saving.NotYours as refusal:
+        raise HTTPException(status_code=refusal.status, detail="common.forbidden")
 
 
 # --------------------------------------------------------------------------- #

@@ -1,9 +1,11 @@
 """What the exam page sends while a student works: changed answers and events, together.
 
 This runs hundreds of times a second in a large exam, so it reads and writes only the rows it
-needs, without loading the attempt. Two things matter more than speed:
+needs, without loading the attempt. Three things matter more than speed:
 
 * An answer is confirmed only after the database has stored it.
+* An entry without a `response` carries only the time on a question. The page sends it when a
+  question is left unchanged, because an old tab must not repeat its old answer.
 * A late request never replaces a newer answer. Each answer says which load of the page it
   comes from and carries a number that grows there. Between two loads of the page nothing is
   refused: a clock or a counter that is wrong must not cost an answer.
@@ -85,11 +87,14 @@ def _attempt_row(db: Session, attempt_id: int, session: dict | None):
     return row
 
 
-def save(db: Session, attempt_id: int, session: dict | None, answers, events, ip: str) -> Saved:
-    """Store what is new. Commits."""
+def save(
+    db: Session, attempt_id: int, session: dict | None, answers, events, ip: str,
+    most: int = MAX_ANSWERS,
+) -> Saved:
+    """Store what is new, at most `most` answers. Commits."""
     row = _attempt_row(db, attempt_id, session)
     now = utcnow()
-    answers = [a for a in answers if isinstance(a, dict)][:MAX_ANSWERS] if isinstance(answers, list) else []
+    answers = [a for a in answers if isinstance(a, dict)][:most] if isinstance(answers, list) else []
     events = events if isinstance(events, list) else []
 
     over = row.expires_at is not None and now >= row.expires_at
@@ -144,8 +149,16 @@ def _save_answers(db, row, answers, known, now: datetime, elapsed: int, result: 
     changed = []
     for eq, item in wanted.items():
         stored, entry, response = rows.get(eq), known.get(eq), item.get("response")
-        if stored is None or not isinstance(response, dict):
+        if stored is None or ("response" in item and not isinstance(response, dict)):
             result.refused.append(eq)
+            continue
+        seconds = telemetry.whole_number(item.get("seconds_spent"))
+        longer = {}
+        if seconds is not None and min(seconds, elapsed // 1000 + 1) > stored.seconds_spent:
+            longer = {"seconds_spent": min(seconds, elapsed // 1000 + 1)}
+        if "response" not in item:
+            result.answers.append(eq)
+            _update(db, stored.id, longer)
             continue
         if entry is None:
             # Put on the paper a moment ago by an author. Not worth being fast.
@@ -168,17 +181,19 @@ def _save_answers(db, row, answers, known, now: datetime, elapsed: int, result: 
         if changes:
             values.update(response=cleaned, answered_at=now, revision_count=stored.revision_count + 1)
             changed.append((eq, changes))
-        seconds = telemetry.whole_number(item.get("seconds_spent"))
-        if seconds is not None and min(seconds, elapsed // 1000 + 1) > stored.seconds_spent:
-            values["seconds_spent"] = min(seconds, elapsed // 1000 + 1)
+        values.update(longer)
         if isinstance(item.get("flagged"), bool) and item["flagged"] != stored.flagged_for_review:
             values["flagged_for_review"] = item["flagged"]
-        if values:
-            db.execute(
-                update(AttemptAnswer).where(AttemptAnswer.id == stored.id).values(**values)
-                .execution_options(synchronize_session=False)
-            )
+        _update(db, stored.id, values)
     return changed
+
+
+def _update(db: Session, answer_id: int, values: dict) -> None:
+    if values:
+        db.execute(
+            update(AttemptAnswer).where(AttemptAnswer.id == answer_id).values(**values)
+            .execution_options(synchronize_session=False)
+        )
 
 
 def _save_events(db, row, events, changed, known, now, elapsed: int, ip: str, result: Saved) -> list[tuple]:

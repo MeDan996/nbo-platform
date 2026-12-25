@@ -1,8 +1,14 @@
 """The request that carries a student's answers. Nothing here may lose one."""
 from __future__ import annotations
 
+import html
+import json
 import random
+import re
+import shutil
+import subprocess
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from sqlalchemy import event
@@ -273,3 +279,116 @@ def test_saving_takes_few_queries_however_much_is_answered(client, db, exam, sit
         "events": [ev(50, "statement_answered"), ev(51, "activity")]})
     assert reply.status_code == 200
     assert count[0] <= 5
+
+
+# --- What a page could not send (issue 69) ---------------------------------- #
+def test_time_without_an_answer_leaves_the_answer_alone(client, db, sitting):
+    """An old tab that is only left again must not repeat its old answer, or claim the last word."""
+    eq, tf = entry(sitting, 0)
+    send(client, sitting, [answer(sitting, 0, {tf[0]: True}, n=3, p="new", seconds_spent=10, flagged=True)])
+    late = {"exam_question_id": eq, "seconds_spent": 25, "p": "old", "n": 99}
+    assert send(client, sitting, [late]).json()["saved"] == [eq]
+    row = stored(db, sitting, 0)
+    assert row.response == {tf[0]: True} and row.flagged_for_review
+    assert (row.seconds_spent, row.save_page, row.save_seq, row.revision_count) == (25, "new", 3, 1)
+    assert send(client, sitting, [{"exam_question_id": 99999, "seconds_spent": 1}]).json()["refused"] == [99999]
+
+
+def test_the_page_learns_which_change_of_an_answer_it_shows(client, db, sitting):
+    eq, tf = entry(sitting, 0)
+    send(client, sitting, [answer(sitting, 0, {tf[0]: True}, n=3, p="laptop")])
+    page = client.get(f"/survival/attempt/{sitting.id}").text
+    data = json.loads(re.search(r'id="exam-data">(.*?)</script>', page, re.S).group(1))
+    entries = {e["eq"]: e for e in data["order"]}
+    assert (entries[eq]["page"], entries[eq]["seq"]) == ("laptop", 3)
+    assert entries[entry(sitting, 1)[0]]["page"] is None
+    assert f'data-user-id="{sitting.user_id}"' in page
+
+
+def submit(client, attempt, answers=(), events=()):
+    return client.post(
+        f"/survival/attempt/{attempt.id}/submit", headers={"Accept": "application/json"},
+        data={"payload": json.dumps({"answers": list(answers), "events": list(events)})})
+
+
+def test_submitting_twice_is_harmless(client, db, sitting):
+    _, tf = entry(sitting, 0)
+    body = [answer(sitting, 0, {tf[0]: True}, n=4)], [ev(0, "copy")]
+    for _ in range(3):
+        reply = submit(client, sitting, *body)
+        assert reply.status_code == 200
+        assert reply.json() == {"redirect": f"/survival/attempt/{sitting.id}/result"}
+    assert submit(client, sitting, [answer(sitting, 0, {tf[0]: False}, n=5)]).status_code == 200
+    row = stored(db, sitting, 0)
+    assert row.response == {tf[0]: True} and row.revision_count == 1
+    assert db.get(Attempt, sitting.id).status is AttemptStatus.SUBMITTED
+    assert db.query(AttemptEvent).filter_by(kind=EventKind.SUBMIT).count() == 1
+    assert db.query(AttemptEvent).filter_by(kind=EventKind.COPY).count() == 1
+
+
+def test_a_submission_does_not_undo_a_newer_answer(client, db, sitting):
+    """It can wait on the way while the student goes back to the questions."""
+    _, tf = entry(sitting, 0)
+    send(client, sitting, [answer(sitting, 0, {tf[0]: True}, n=7)])
+    submit(client, sitting, [answer(sitting, 0, {tf[0]: False}, n=6)])
+    assert stored(db, sitting, 0).response == {tf[0]: True}
+
+
+def test_a_submission_after_the_time_brings_no_answers(client, db, sitting):
+    _, tf = entry(sitting, 0)
+    sitting.expires_at = utcnow() - timedelta(seconds=1)
+    db.commit()
+    assert submit(client, sitting, [answer(sitting, 0, {tf[0]: True})]).status_code == 200
+    assert stored(db, sitting, 0).response == {}
+    assert db.get(Attempt, sitting.id).status is AttemptStatus.EXPIRED
+
+
+def test_a_submission_carries_a_whole_paper(client, db):
+    questions = [make_question(db) for _ in range(saving.MAX_ANSWERS + 5)]
+    long = make_exam(db, questions, slug="long")
+    user = make_user(db, "patient")
+    sign_in(client, user)
+    attempt = exam_engine.start_attempt(db, user, long, ip="testclient", fingerprint=None)
+    db.commit()
+    submit(client, attempt, [
+        answer(attempt, i, {entry(attempt, i)[1][0]: True}, n=i + 1) for i in range(len(questions))])
+    db.expire_all()
+    assert all(a.response for a in db.query(AttemptAnswer).filter_by(attempt_id=attempt.id))
+
+
+def test_practice_is_marked_with_what_the_submission_brought(client, db, exam, sitting):
+    exam.mode = ExamMode.PRACTICE
+    db.commit()
+    attempt_id = sitting.id
+    question = next(q for q in exam.questions if q.id == entry(sitting, 0)[0]).question
+    body = [answer(sitting, 0, {str(s.id): s.is_true for s in question.statements})]
+    db.expunge_all()  # as in a real request
+    submit(client, sitting, body)
+    db.expire_all()
+    assert db.get(Attempt, attempt_id).raw_score == 1.0
+
+
+def test_only_the_student_can_submit(client, db, sitting):
+    owner = sitting.user
+    sign_in(client, make_user(db, "other"))
+    assert submit(client, sitting).status_code == 403
+    client.cookies.clear()
+    assert submit(client, sitting).status_code == 401
+    assert client.post(f"/survival/attempt/{sitting.id}/submit").status_code == 403
+    assert db.get(Attempt, sitting.id).status is AttemptStatus.IN_PROGRESS
+    sign_in(client, owner)
+    assert submit(client, sitting).status_code == 200
+
+
+def test_the_rule_for_late_answers_is_shown_before_the_start(client, db, exam):
+    sign_in(client, make_user(db, "reader"))
+    rule = json.loads(Path("app/locales/en.json").read_text())["survival.connection_rule"]
+    client.cookies.set("nbo_lang", "en")
+    page = html.unescape(client.get(f"/survival/{exam.slug}").text)
+    assert rule in page and "before the time is over" in rule
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_which_kept_answers_are_put_back():
+    run = subprocess.run(["node", "tests/exam_store.test.js"], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stdout + run.stderr
