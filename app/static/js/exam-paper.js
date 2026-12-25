@@ -3,8 +3,8 @@
  *
  * The server prepares the questions once and gives every student who has started the same.
  * What differs between students is put in here: their order, their numbers, their saved
- * answers. The questions are never stored on the device. If the questions do not come, they are asked for again and again: nobody may lose
- * an exam to a bad connection.
+ * answers. The questions are never stored on the device. If they do not come, they are asked
+ * for again and again: nobody may lose an exam to a bad connection.
  */
 (function () {
   "use strict";
