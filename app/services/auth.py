@@ -117,12 +117,21 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "0.0.0.0"
 
 
+# Between a hosting provider's proxies, or inside a mobile operator. Never one person.
+_SHARED_SPACE = ipaddress.ip_network("100.64.0.0/10")
+
+
 def is_private_ip(ip: str) -> bool:
     try:
         addr = ipaddress.ip_address(ip)
     except ValueError:
         return False
-    return addr.is_private or addr.is_loopback or addr.is_link_local
+    return (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or (addr.version == 4 and addr in _SHARED_SPACE)
+    )
 
 
 def ip_in_cidrs(ip: str, cidrs: list[str]) -> bool:
@@ -152,6 +161,33 @@ def hash_fingerprint(raw: str) -> str:
     return hmac.new(
         settings.secret_key.encode(), raw.strip().encode(), hashlib.sha256
     ).hexdigest()[:48]
+
+
+BROWSER_COOKIE = "nbo_browser"
+
+
+def browser_mark(request: Request) -> str | None:
+    """The hashed random mark of this browser, or None if it has none yet."""
+    raw = request.cookies.get(BROWSER_COOKIE) or ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,64}", raw):
+        return None
+    return hash_fingerprint(f"browser:{raw}")
+
+
+def give_browser_mark(response) -> str:
+    """Mark this browser with a random number, and return its hash. The number says
+    nothing about the device or the person, and scripts cannot read it."""
+    raw = secrets.token_urlsafe(24)
+    response.set_cookie(
+        BROWSER_COOKIE,
+        raw,
+        max_age=60 * 60 * 24 * 365,
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+        path="/",
+    )
+    return hash_fingerprint(f"browser:{raw}")
 
 
 def new_token() -> tuple[str, str]:

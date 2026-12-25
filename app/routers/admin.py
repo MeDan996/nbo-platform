@@ -22,7 +22,7 @@ from app.models.user import School, User
 from app.responses import redirect
 from app.services import exam_engine, stats
 from app.services.anticheat import departures, event_ms, recompute_risk, seconds_away
-from app.services.auth import require_admin
+from app.services.auth import is_private_ip, require_admin
 from app.templating import PageContext, get_context, templates
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -141,26 +141,19 @@ def attempt_detail(
         )
     )
     gaps = departures(ctx.db, attempt)
-    same_ip = list(
-        ctx.db.scalars(
-            select(Attempt).where(
-                Attempt.exam_id == attempt.exam_id,
-                Attempt.ip_address == attempt.ip_address,
-                Attempt.id != attempt.id,
-            )
-        )
-    )
-    same_device = list(
-        ctx.db.scalars(
-            select(Attempt).where(
-                Attempt.exam_id == attempt.exam_id,
-                Attempt.device_fingerprint == attempt.device_fingerprint,
-                Attempt.id != attempt.id,
-            )
-        )
-        if attempt.device_fingerprint
-        else []
-    )
+    def same(column, value, limit: int = 30) -> tuple[list[Attempt], int]:
+        """Other people's sittings of this exam with the same value, and how many."""
+        if not value:
+            return [], 0
+        where = (Attempt.exam_id == attempt.exam_id, column == value,
+                 Attempt.user_id != attempt.user_id)
+        count = int(ctx.db.scalar(select(func.count(Attempt.id)).where(*where)) or 0)
+        query = select(Attempt).where(*where).order_by(Attempt.id).limit(limit)
+        return list(ctx.db.scalars(query)), count
+
+    same_browser, _ = same(Attempt.browser_mark, attempt.browser_mark)
+    same_ip, same_ip_count = same(Attempt.ip_address, attempt.ip_address)
+    _, same_model_count = same(Attempt.device_fingerprint, attempt.device_fingerprint, limit=1)
     logins = list(
         ctx.db.scalars(
             select(LoginEvent)
@@ -177,8 +170,10 @@ def attempt_detail(
         flags=flags,
         events=_event_rows(attempt, events),
         away_seconds=seconds_away(gaps),
+        same_browser=same_browser,
         same_ip=same_ip,
-        same_device=same_device,
+        same_ip_count=same_ip_count,
+        same_model_count=same_model_count,
         logins=logins,
         related_users={
             f.related_user_id: ctx.db.get(User, f.related_user_id)
@@ -341,7 +336,10 @@ def networks(ctx: PageContext = Depends(get_context), admin: User = Depends(requ
     )
     schools = list(ctx.db.scalars(select(School).order_by(School.name)))
     return templates.page(
-        ctx, "admin/networks.html", nav="admin", ips=ips, devices=devices, schools=schools
+        ctx, "admin/networks.html", nav="admin", ips=ips, devices=devices, schools=schools,
+        is_private_ip=is_private_ip,
+        # What the proxies in front of us added to this very request.
+        forwarded=ctx.request.headers.get("x-forwarded-for", ""),
     )
 
 
@@ -361,6 +359,9 @@ def update_ip(
         record.is_blocked = False
         record.school_id = int(school_id) if school_id.isdigit() else record.school_id
     elif action == "block":
+        if is_private_ip(record.ip_address):
+            # Our own proxy, most likely: blocking it would shut everybody out.
+            raise HTTPException(status_code=400, detail="bad_request")
         record.is_blocked = True
         record.is_allowlisted = False
     elif action == "clear":

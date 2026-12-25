@@ -58,6 +58,9 @@ class Attempt(Base):
     # Session identity, captured at start and re-checked on every write.
     ip_address: Mapped[str | None] = mapped_column(String(64), index=True)
     device_fingerprint: Mapped[str | None] = mapped_column(String(64), index=True)
+    # Hash of a random mark this browser carries. Unlike the fingerprint, which phones of
+    # one model share, it is the same only in the very same browser.
+    browser_mark: Mapped[str | None] = mapped_column(String(64), index=True)
     user_agent: Mapped[str | None] = mapped_column(String(400))
     timezone_offset: Mapped[int | None] = mapped_column(Integer)
     screen: Mapped[str | None] = mapped_column(String(40))

@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import UPLOAD_DIR, settings
 from app.db import Base, engine, get_db
-from app.routers import admin, api, api_tokens, archive, archive_transfer, auth, creative, imports, issues, media, practice, public, survival, userstats
+from app.routers import admin, api, api_tokens, archive, archive_transfer, auth, creative, imports, issues, media, practice, public, sittings, survival, userstats
 from app.templating import templates
 
 log = logging.getLogger("nbo")
@@ -123,12 +123,16 @@ async def lifespan(_app: FastAPI):
     _assign_section_groups()
     _bootstrap_admin()
     from app.db import SessionLocal
+    from app.services import exam_metrics
     from app.services.imports import worker
 
     worker.start(SessionLocal)
+    if settings.metrics_workers:
+        exam_metrics.start(SessionLocal)
     log.info("NBO platform ready (db=%s)", engine.url)
     yield
     worker.stop()
+    exam_metrics.stop()
 
 
 def create_app() -> FastAPI:
@@ -156,6 +160,7 @@ def create_app() -> FastAPI:
     app.include_router(userstats.router)
     app.include_router(issues.router)
     app.include_router(admin.router)
+    app.include_router(sittings.router)
     app.include_router(api_tokens.router)
     app.include_router(api.router)
 

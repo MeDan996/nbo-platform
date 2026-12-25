@@ -28,9 +28,6 @@ if TYPE_CHECKING:
 # Defaults mirror the real IBO paper: a shared exam window, one attempt,
 # results withheld until the window closes.
 DEFAULT_ANTICHEAT_POLICY: dict = {
-    "block_duplicate_ip": True,
-    "block_duplicate_device": True,
-    "ip_account_threshold": 3,
     "require_fullscreen": False,
     "track_focus_loss": True,
     "max_focus_losses": 5,

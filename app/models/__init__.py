@@ -1,5 +1,6 @@
 """Import every model so `Base.metadata` is complete before create_all/migrations."""
 from app.models.analytics import (
+    AttemptMetrics,
     DailyActivity,
     ExamStatistics,
     RatingChange,
@@ -77,6 +78,7 @@ __all__ = [
     "Attempt",
     "AttemptAnswer",
     "AttemptEvent",
+    "AttemptMetrics",
     "AttemptStatus",
     "AuditLog",
     "CheatFlag",

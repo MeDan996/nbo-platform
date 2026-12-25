@@ -320,28 +320,52 @@ def test_unknown_telemetry_kind_is_rejected(client, db):
     assert response.status_code == 400
 
 
-def test_blocked_start_shows_the_denial_page_and_records_it(client, db):
+def test_an_exam_that_is_not_open_is_refused_and_recorded(client, db):
     from app.models.security import ExamAccessDenial
 
-    question = make_question(db, topic=make_topic(db))
-    exam = make_exam(db, [question], slug="guarded-exam")
-    # The server salts and hashes the cookie value before storing it, so the
-    # seeded attempt has to carry the hashed form to collide with the request.
-    from app.services.auth import hash_fingerprint
+    exam = make_exam(db, [make_question(db)], slug="guarded-exam",
+                     closes_at=utcnow() - timedelta(minutes=1))
+    user = make_user(db, "late")
+    sign_in(client, user)
+    assert client.post("/survival/guarded-exam/start").status_code == 403
+    assert db.query(ExamAccessDenial).filter(ExamAccessDenial.user_id == user.id).count() == 1
 
-    first = make_user(db, "first")
-    exam_engine.start_attempt(
-        db, first, exam, ip="91.213.10.1", fingerprint=hash_fingerprint("shared-fp")
-    )
+
+def test_the_second_student_in_a_browser_confirms_who_they_are(client, db):
+    make_exam(db, [make_question(db)], slug="shared-pc")
+    marks = []
+    for name in ("first", "second"):
+        client.cookies.delete("nbo_session")  # signing out leaves the mark of the browser
+        user = make_user(db, name, full_name=f"Pupil {name}")
+        sign_in(client, user, fingerprint="same")
+        page = client.get("/survival/shared-pc?lang=en").text
+        assert f"Pupil {name} ({name})" in page
+        assert ("Another student has already taken" in page) is (name == "second")
+        start = client.post("/survival/shared-pc/start", follow_redirects=False)
+        if name == "second":
+            assert start.headers["location"] == "/survival/shared-pc"
+            assert db.query(Attempt).filter_by(user_id=user.id).count() == 0
+            start = client.post("/survival/shared-pc/start", data={"confirm": "1"}, follow_redirects=False)
+        assert "/survival/attempt/" in start.headers["location"]
+        marks.append(db.query(Attempt).filter_by(user_id=user.id).one().browser_mark)
+        raw = client.cookies.get("nbo_browser")
+        assert raw and raw not in marks[-1]  # only its hash is stored
+    assert marks[0] == marks[1] and marks[0]
+
+
+def test_an_internal_address_is_pointed_out_and_cannot_be_blocked(client, db):
+    from app.models.security import IpRecord
+    from app.services.auth import is_private_ip
+
+    assert is_private_ip("100.64.0.3") and not is_private_ip("212.42.100.1")
+    inside, outside = IpRecord(ip_address="100.64.0.3"), IpRecord(ip_address="212.42.100.1")
+    db.add_all([inside, outside])
+    sign_in(client, make_user(db, "boss", role=Role.ADMIN))
     db.commit()
-
-    second = make_user(db, "second")
-    sign_in(client, second, fingerprint="shared-fp")
-    response = client.post("/survival/guarded-exam/start")
-
-    assert response.status_code == 403
-    assert db.query(ExamAccessDenial).filter(ExamAccessDenial.user_id == second.id).count() == 1
-
+    assert client.post(f"/admin/networks/{inside.id}", data={"action": "block"}).status_code == 400
+    client.post(f"/admin/networks/{outside.id}", data={"action": "block"})
+    db.expire_all()
+    assert (inside.is_blocked, outside.is_blocked) == (False, True)
 
 # --------------------------------------------------------------------------- #
 # Creative mode

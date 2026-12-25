@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% from "_macros.html" import user_chip, stat_tile %}
+{% block title %}{{ t('timeline.title') }}{% endblock %}
+{% block head %}
+<style>
+  .tl { --visit:#1865f2; --away:#c2410c; --name:46px; --mark:52px; position:relative; min-width:660px; padding-bottom:4px; }
+  .tl-row { display:grid; grid-template-columns:var(--name) minmax(0,1fr) var(--mark); align-items:center; height:28px; }
+  .tl-row > :first-child { font-size:13px; font-weight:700; }
+  .tl-row > :last-child { font-size:13px; text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .tl-lane { position:relative; height:100%; border-bottom:1px solid var(--line); }
+  .tl-act { height:52px; } .tl-act .tl-lane { border-color:var(--line-2); }
+  .tl-act i { position:absolute; bottom:0; background:var(--muted); border-radius:2px 2px 0 0; border-right:1px solid var(--bg); }
+  .tl-visit { position:absolute; top:1px; bottom:1px; min-width:3px; border-radius:3px; background:var(--visit); opacity:.3; }
+  /* Statement A at the top of the row, D at the bottom, so that quick answers stay apart. */
+  .tl-dot { position:absolute; width:7px; height:7px; margin-left:-3.5px; border-radius:50%; background:var(--ink); box-shadow:0 0 0 1px var(--bg); }
+  .tl-dot.no { background:var(--bg); border:1.5px solid var(--ink); }
+  .tl-dot.na { background:var(--muted); border-radius:2px; }
+  .tl-dot.on { outline:2px solid var(--visit); outline-offset:1px; z-index:1; }
+  .tl-over { position:absolute; top:0; bottom:26px; left:var(--name); right:var(--mark); pointer-events:none; }
+  .tl-over b { position:absolute; top:0; bottom:0; min-width:2px; background:var(--away); opacity:.16; }
+  .tl-over u { position:absolute; top:0; height:6px; min-width:3px; background:var(--away); border-radius:2px; pointer-events:auto; }
+  .tl-axis { height:26px; } .tl-axis .tl-lane { border:0; }
+  .tl-axis .tl-lane span { position:absolute; top:5px; transform:translateX(-50%); font-size:12px; color:var(--muted); white-space:nowrap; }
+  .tl-axis .tl-lane span:first-child { transform:none; }
+  .tl-key { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13.5px; margin:0 0 14px; }
+  .tl-key span { display:inline-flex; align-items:center; gap:7px; }
+  .tl-key i { width:12px; height:12px; border-radius:3px; flex:none; }
+  .tl-tip { position:fixed; z-index:50; pointer-events:none; background:var(--ink); color:#fff; font-size:13px;
+            padding:6px 10px; border-radius:8px; max-width:260px; }
+  @media (max-width:640px) {
+    .mt thead { display:none; } .mt tr { display:grid; grid-template-columns:1fr 1fr; padding:10px 0; border-bottom:1px solid var(--line); }
+    .mt.data td { border:0; padding:2px 14px; text-align:left; } .mt.data td:first-child, .mt.data td:last-child { grid-column:1/-1; }
+    .mt td[data-l]::before { content:attr(data-l) ": "; color:var(--muted); }
+  }
+</style>
+{% endblock %}
+
+{% macro at(ms) %}{{ (ms / 1000) | duration }}{% endmacro %}
+{% macro x(ms) %}{{ (ms / m.duration * 100) | round(3) }}%{% endmacro %}
+{% macro secs(ms) %}{% if ms is none or ms is undefined %}—{% elif ms < 60000 %}{{ (ms / 1000) | round(1 if ms < 10000 else 0) | points }} {{ t('timeline.sec') }}{% else %}{{ (ms / 1000) | duration }}{% endif %}{% endmacro %}
+{% macro show(kind, v) %}{% if v is none or v is undefined %}—{% elif kind == 'ms' %}{{ secs(v) }}{% elif kind == 'pct' %}{{ v | pct }}{% else %}{{ v | points }}{% endif %}{% endmacro %}
+
+{% block content %}
+<div class="wrap page">
+  <a class="text-small" href="/admin/exams/{{ exam.id }}/sittings">← {{ t('sittings.title') }}</a>
+  <div class="row-between row-wrap" style="margin:12px 0 18px;gap:12px">
+    <div>
+      <h1 style="margin-bottom:6px">{{ t('timeline.title') }}</h1>
+      <div class="row row-wrap" style="gap:10px">
+        {{ user_chip(attempt.user, 'sm') }}
+        <span class="text-small text-muted">{{ exam.localized_title(locale) }} · {{ attempt.raw_score | points }} / {{ attempt.max_score | points }}</span>
+        {% if attempt.status in ('in_progress', 'voided') %}<span class="badge badge-outline">{{ t('sittings.status.' ~ attempt.status) }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="row row-wrap" style="gap:8px">
+      <a class="btn btn-outline" href="/admin/attempt/{{ attempt.id }}">{{ t('timeline.details') }}</a>
+      <a class="btn btn-primary" href="/admin/exams/{{ exam.id }}/sittings/random?but={{ attempt.id }}">{{ t('sittings.random_next') }}</a>
+    </div>
+  </div>
+
+  {% if not recorded %}
+  <div class="flash flash-info">{{ t('timeline.not_recorded') }}</div>
+  {% else %}
+
+  <div class="grid grid-4" style="margin-bottom:18px">
+    {{ stat_tile(at(m.duration), t('metrics.duration') ~ ' (' ~ t('timeline.of', time=at(m.allowed)) ~ ')') }}
+    {{ stat_tile(m.active_share | pct, t('metrics.active_share')) }}
+    {{ stat_tile(at(m.away_total), t('metrics.away_total') ~ ' (' ~ t('timeline.times', count=m.away_count) ~ ')') }}
+    {{ stat_tile(m.answered ~ ' / ' ~ questions | length, t('survival.answered')) }}
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <h2 style="font-size:18px;margin:0 0 4px">{{ t('timeline.chart') }}</h2>
+    <p class="text-small text-muted" style="margin:0 0 12px">{{ t('timeline.how_to_read') }}</p>
+    <div class="tl-key">
+      <span><i style="background:#1865f2;opacity:.38;height:10px"></i>{{ t('timeline.key.visit') }}</span>
+      <span><i style="background:var(--ink);border-radius:50%"></i>{{ t('timeline.key.right') }}</span>
+      <span><i style="border:2px solid var(--ink);border-radius:50%"></i>{{ t('timeline.key.wrong') }}</span>
+      <span><i style="background:var(--muted);border-radius:2px;width:10px;height:10px"></i>{{ t('timeline.key.unjudged') }}</span>
+      <span><i style="background:#c2410c;opacity:.45"></i>{{ t('timeline.key.away') }}</span>
+    </div>
+    <div class="table-wrap" tabindex="0" role="group" aria-label="{{ t('timeline.chart') }}">
+      <div class="tl">
+        <div class="tl-row tl-act"><span title="{{ t('timeline.activity') }}" style="font-size:12px;font-weight:500;color:var(--muted)">{{ t('timeline.activity') }}</span>
+          <div class="tl-lane">
+            {% for bar in strip %}<i style="left:{{ x(bar.at) }};width:{{ x(bar.to - bar.at) }};height:{{ bar.height }}%" data-tip="{{ at(bar.at) }}–{{ at(bar.to) }} · {{ t('timeline.actions', count=bar.amount) }}"></i>{% endfor %}
+          </div><span></span></div>
+        {% for q in questions %}
+        <div class="tl-row"><span>{{ q.n }}</span>
+          <div class="tl-lane">
+            {% for visit in q.visits %}<span class="tl-visit" style="left:{{ x(visit[0]) }};width:{{ x(visit[1] - visit[0]) }}" data-tip="{{ t('timeline.tip.visit', n=q.n, start=at(visit[0]), end=at(visit[1])) }}"></span>{% endfor %}
+            {% for answer in q.answers %}<span class="tl-dot {{ 'na' if answer[2] is none else '' if answer[2] else 'no' }}" style="left:{{ x(answer[0]) }};top:{{ (1 + 'ABCDEFGHIJ'.index(answer[1]) * 6.3) if answer[1] in 'ABCD' and answer[1] else 10 }}px" data-tip="{{ q.n }}{{ answer[1] }} · {{ at(answer[0]) }} · {{ t('timeline.key.unjudged') if answer[2] is none else t('timeline.key.right') if answer[2] else t('timeline.key.wrong') }}"></span>{% endfor %}
+          </div>
+          <span>{{ q.score | pct }}</span></div>
+        {% endfor %}
+        <div class="tl-row tl-axis"><span></span><div class="tl-lane">
+          {% for tick in ticks %}<span style="left:{{ x(tick) }}">{{ (tick / 60000) | int }} {{ t('common.minutes') if loop.first }}</span>{% endfor %}
+        </div><span></span></div>
+        <div class="tl-over">{% for gap in m.away %}<b style="left:{{ x(gap[0]) }};width:{{ x(gap[1] - gap[0]) }}"></b><u style="left:{{ x(gap[0]) }};width:{{ x(gap[1] - gap[0]) }}" data-tip="{{ t('timeline.tip.away', start=at(gap[0]), time=secs(gap[1] - gap[0])) }}"></u>{% endfor %}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card card-flush" style="margin-bottom:18px">
+    <div class="card-head"><h2 style="font-size:18px">{{ t('timeline.measures') }}</h2></div>
+    <p class="text-small text-muted" style="margin:0;padding:12px 20px">{{ t('timeline.no_verdict') }}
+      {{ t('timeline.usual_of', count=usual.count) if usual else t('timeline.usual_none') }}</p>
+    <div class="table-wrap">
+    <table class="data mt">
+      <thead><tr><th>{{ t('timeline.measure') }}</th><th class="num">{{ t('timeline.this') }}</th>
+        <th class="num">{{ t('timeline.usual') }}</th><th>{{ t('timeline.honest') }}</th></tr></thead>
+      <tbody>
+      {% for key, kind in [('to_answer', 'ms'), ('too_fast', 'n'), ('time', 'ms'), ('returns', 'n'), ('changes', 'n'),
+                           ('to_right', 'n'), ('to_wrong', 'n'), ('pause', 'ms'), ('rhythm', 'n'), ('away_longest', 'ms'),
+                           ('after_return_share', 'pct'), ('after_return_right', 'pct'), ('other_right', 'pct'),
+                           ('work_window', 'pct'), ('idle_longest', 'ms'), ('copies', 'n'), ('pastes', 'n')] %}
+        <tr><td><b>{{ t('metrics.' ~ key) }}</b></td>
+          <td class="num" data-l="{{ t('timeline.this') }}">{{ show(kind, m[key]) }}</td>
+          <td class="num" data-l="{{ t('timeline.usual') }}">{{ show(kind, usual.get(key)) }}</td>
+          <td class="text-small text-muted">{{ t('metrics.' ~ key ~ '.honest') }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <details class="card">
+    <summary style="font-weight:700;cursor:pointer">{{ t('timeline.by_question') }}</summary>
+    <div class="table-wrap" style="margin-top:12px">
+    <table class="data">
+      <thead><tr><th>№</th><th class="num">{{ t('timeline.q.time') }}</th><th class="num">{{ t('metrics.to_answer') }}</th>
+        <th class="num">{{ t('timeline.q.visits') }}</th><th class="num">{{ t('metrics.returns') }}</th>
+        <th class="num">{{ t('metrics.changes') }}</th><th>{{ t('timeline.q.pauses') }}</th><th class="num">{{ t('sittings.score') }}</th></tr></thead>
+      <tbody>
+      {% for q in questions %}
+        <tr><td><b>{{ q.n }}</b></td><td class="num">{{ secs(q.time) if q.visits else '—' }}</td><td class="num">{{ secs(q.to_answer) }}</td>
+          <td class="num">{{ q.visits | length }}</td><td class="num">{{ q.returns }}</td><td class="num">{{ q.changes }}</td>
+          <td class="text-small nowrap">{% for p in q.pauses %}{{ secs(p) }}{{ ' · ' if not loop.last }}{% else %}—{% endfor %}</td>
+          <td class="num">{{ q.score | pct }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </details>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset('static/js/timeline.js') }}" defer></script>
+{% endblock %}

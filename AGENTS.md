@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (463 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (477 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -121,14 +121,24 @@ how often a student goes back and forth on an attempted question; time between t
 statements of a true/false block; how often the page is left; how activity and idleness are
 spread over the exam. More metrics are welcome.
 
-### PROPOSAL: from events to metrics
+### From events to measures (EXISTS)
 
-- Compute metrics from the stream after submission, into `attempt_metrics` and
-  `answer_metrics` with a `metrics_version`, so that formulas can change and be run again.
+- `services/exam_metrics.py` turns the stream into measures: `measure` is a pure function,
+  stored in `attempt_metrics` (a summary, and one entry for each question) by a thread that
+  picks up sittings 10 minutes after they end. Practice is left out.
+- **Change a formula: raise `VERSION`**, and every sitting is computed again. Check it against
+  the sitting worked out by hand in `tests/test_exam_metrics.py`.
+- Pages for admins (`routers/sittings.py`): `/admin/exams/<id>/sittings` lists **every** student
+  of an exam and picks a random one; `/admin/attempt/<id>/timeline` draws the sitting and shows
+  each measure beside the middle value of others and an innocent explanation.
 - The browser can lie: treat the stream as evidence, never as truth.
-- Expect 1,000 to 3,000 events for each sitting; 20,000 is the limit.
+- Measured on Postgres: 30 sittings of 1,350 events in 1.2 s, about 13 minutes for 20,000.
+- Still to come: comparison question by question and flags (#85), photographs in the timeline.
 
-### PROPOSAL: metrics
+### What the measures point to
+
+Computed now, except the comparison with other exams, hard against easy questions, and
+networks or accounts.
 
 The last column matters as much as the first: every signal has an honest explanation.
 
@@ -155,11 +165,14 @@ easiest way to use an LLM. Timing and photographs only make it harder and leave 
 
 `services/anticheat.py`, `models/security.py`, `routers/admin.py`, `static/js/fingerprint.js`.
 
-- **Before an exam:** blocks a used-up attempt, a device that already sat the exam under
-  another account, and too many accounts from an unknown address. School networks can be
-  allowed. Every refusal is recorded, and an admin can grant an exception.
+- **Before an exam:** refuses an account only for its own reasons (attempts used up, not
+  enrolled, banned) or because an admin blocked an address by hand. **Never refuse by address
+  or device:** mobile networks and schools share addresses, and phones of one model have the
+  same fingerprint. `Attempt.browser_mark` is the hash of a random cookie and identifies the
+  very same browser; a second student in it confirms who they are and is flagged for review.
+  Every refusal is recorded, and an admin can grant an exception.
 - **During and after:** rules raise flags with a severity: leaving often, pasting, changing
-  networks, implausible pace, high score in a short time, shared device, matching wrong
+  networks, implausible pace, high score in a short time, shared browser, matching wrong
   answers. The severities add up to a risk score from 0 to 100.
 - **Review:** `/admin/integrity` lists flags; an admin sees one sitting with its events, and
   confirms, dismisses, voids or restores. **Nothing is voided automatically.** Keep this.

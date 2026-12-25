@@ -52,10 +52,10 @@ table{border-collapse:collapse;width:100%;font-size:15.5px}th,td{text-align:left
 <section class="band" id="today"><div class="in">
 <h2>What works today</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Module</th><th>What people can do now</th><th>State</th></tr></thead><tbody>
-<tr><td>Question generation</td><td data-l="Now">Write questions in three languages with figures, translate them with AI, redraw figures with AI from words or a sketch, start from past papers, import whole question banks (PDF, Word, Excel, Canvas, photos), and review everything before students see it.</td><td>Mature</td></tr>
+<tr><td>Question generation</td><td data-l="Now">Write questions in three languages with figures, translate them with AI, redraw figures with AI from words or a sketch, start from past papers, import whole question banks (PDF, Word, Excel, Canvas, photos), and review everything before students see it. Reviewers choose which questions are open for practice.</td><td>Mature</td></tr>
 <tr><td>Exam taking</td><td data-l="Now">Sit timed exams that save every answer and survive a lost connection, with shuffled questions and official IBO marking. Practise by topic at any time.</td><td>First version</td></tr>
 <tr><td>Performance infographics</td><td data-l="Now">See a rating, results over time, strong and weak topics compared with everyone, a calendar of activity, and a leaderboard by school.</td><td>First version</td></tr>
-<tr><td>Anti-cheating</td><td data-l="Now">Block repeat attempts and shared devices, flag suspicious behaviour, and let an administrator review each sitting. Nothing is cancelled automatically.</td><td>First version</td></tr>
+<tr><td>Anti-cheating</td><td data-l="Now">Refuse repeat attempts, flag suspicious behaviour, and let an administrator review each sitting. Nothing is cancelled automatically.</td><td>First version</td></tr>
 </tbody></table></div>
 <p style="margin-top:18px">In the question archive there are 579 IBO questions from 2013 to 2018, and imported papers join them. The site has automated tests and a separate test site for trying changes.</p>
 <p class="small"><span class="tag g">Goal</span> below means the project owner asked for it. <span class="tag p">Proposal</span> means it is suggested here and not yet agreed.</p>
@@ -64,7 +64,7 @@ table{border-collapse:collapse;width:100%;font-size:15.5px}th,td{text-align:left
 <section class="band field" id="exam"><div class="in">
 <h2>Exam taking: record how an exam is taken, not only the answers</h2>
 <p><span class="tag g">Goal</span></p>
-<p class="lead">An honest student leaves a different trail from someone who copies answers from an AI. We record that trail, and next we will compute from it.</p>
+<p class="lead">An honest student leaves a different trail from someone who copies answers from an AI. We record that trail, and an admin can look at any student's path through the exam as a picture.</p>
 <div class="sit"><h3>Honest sitting</h3><p class="small">Works through the hour, returns to hard questions, spends longer on some than others.</p><div class="track" data-a></div><div class="axis"><span>0 min</span><span>15</span><span>30</span><span>45</span><span>60 min</span></div>
 <h3>Sitting to look at more closely</h3><p class="small">Leaves the page before each group of answers, finishes in a few minutes, then waits for the end.</p><div class="track" data-b></div><div class="axis"><span>0 min</span><span>15</span><span>30</span><span>45</span><span>60 min</span></div>
 <p class="key"><span style="--c:var(--leaf)">Activity on the page</span><span style="--c:var(--warn)">Away from the page</span><span style="--c:var(--ink)">Answer given</span></p></div>
@@ -102,9 +102,9 @@ table{border-collapse:collapse;width:100%;font-size:15.5px}th,td{text-align:left
 <section class="band" id="order"><div class="in">
 <h2>Four rounds, from 20,000 students to 25</h2>
 <div class="rounds"><div style="--w:100%"><b>20,000</b><span>Round 1, all at the same time</span></div><div style="--w:50%"><b>10,000</b><span>Round 2, half of round 1</span></div><div style="--w:1%"><b>100</b><span>Round 3, at most</span></div><div style="--w:.4%"><b>25</b><span>Final</span></div></div>
-<p>All students are from Kyrgyzstan. The first two rounds are a test of size: today's site can carry only a small part of round 1, and some checks would refuse honest students. The last two are a test of care, best held in a supervised room.</p>
+<p>All students are from Kyrgyzstan. The first two rounds are a test of size: today's site can carry only a small part of round 1. The last two are a test of care, best held in a supervised room.</p>
 <p>The work is written down as 40 tasks in the Issues panel of the site.</p>
-<div class="phase"><h3>Now</h3><p>The owner's decisions, a test that imitates 20,000 students, and two urgent repairs: honest students refused at the start, and exam questions that appear in practice.</p></div>
+<div class="phase"><h3>Now</h3><p>The owner's decisions, and a test that imitates 20,000 students. Already repaired: honest students are no longer refused at the start.</p></div>
 <div class="phase"><h3>Before round 1</h3><p>Carry 20,000 students, register them with regions and schools, recover passwords, prepare the paper safely, a control panel for the day, and two rehearsals. Round 1 goes ahead only if the rehearsals pass.</p></div>
 <div class="phase"><h3>Between rounds 1 and 2</h3><p>The analysis runs quietly on round 1. Its limits are set from real data, and the committee practises on trial cases.</p></div>
 <div class="phase"><h3>Before round 2</h3><p>Choosing who goes on, sittings shown as a timeline, fair comparison of answers, the committee with a right of appeal, and photographs if the legal answer allows them. <span class="tag p">Proposal</span> No camera in round 1.</p></div>

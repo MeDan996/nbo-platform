@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_macros.html" import user_chip, risk_meter, empty_state %}
+{% block title %}{{ t('sittings.title') }}{% endblock %}
+{% block content %}
+<div class="wrap page">
+  <a class="text-small" href="/admin">← {{ t('admin.title') }}</a>
+  <div class="row-between row-wrap" style="margin:12px 0 18px;gap:12px">
+    <div>
+      <h1 style="margin-bottom:4px">{{ t('sittings.title') }}</h1>
+      <div class="text-muted">{{ exam.localized_title(locale) }} · {{ t('sittings.count', count=total) }}</div>
+    </div>
+    <a class="btn btn-primary" href="/admin/exams/{{ exam.id }}/sittings/random">{{ t('sittings.random') }}</a>
+  </div>
+
+  <form method="get" class="card row row-wrap" style="gap:10px;align-items:flex-end;margin-bottom:18px">
+    <div class="field grow" style="margin:0;min-width:180px">
+      <label for="q">{{ t('common.search') }}</label>
+      <input id="q" name="q" value="{{ q }}">
+    </div>
+    <div class="field" style="margin:0">
+      <label for="order">{{ t('sittings.order') }}</label>
+      <select id="order" name="order">
+        {% for o in orders %}<option value="{{ o }}" {{ 'selected' if o == order }}>{{ t('sittings.order.' ~ o) }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-outline" type="submit">{{ t('common.filter') }}</button>
+  </form>
+
+  <div class="card card-flush">
+    {% if attempts %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr>
+          <th>{{ t('sittings.student') }}</th><th class="num">{{ t('sittings.score') }}</th>
+          <th class="num">{{ t('metrics.duration') }}</th><th class="num">{{ t('metrics.active_share') }}</th>
+          <th class="num">{{ t('metrics.away_total') }}</th><th class="num">{{ t('metrics.returns') }}</th>
+          <th class="num">{{ t('admin.risk_score') }}</th><th></th></tr></thead>
+        <tbody>
+        {% for attempt in attempts %}
+        {% set m = measured.get(attempt.id, {}) %}
+          <tr>
+            <td>{{ user_chip(attempt.user, 'sm') }}
+              {% if attempt.status in ('in_progress', 'voided') %}<span class="badge badge-outline">{{ t('sittings.status.' ~ attempt.status) }}</span>{% endif %}</td>
+            <td class="num nowrap">{{ attempt.raw_score | points }} / {{ attempt.max_score | points }}</td>
+            <td class="num">{{ (m.duration / 1000) | duration if m.duration else '—' }}</td>
+            <td class="num">{{ m.active_share | pct }}</td>
+            <td class="num">{{ (m.away_total / 1000) | duration if m.duration else '—' }}{% if m.away_count %} <span class="text-muted">({{ m.away_count }})</span>{% endif %}</td>
+            <td class="num">{{ m.returns if m.recorded else '—' }}</td>
+            <td class="num">{{ risk_meter(attempt.risk_score) }}</td>
+            <td class="text-right"><a class="btn btn-sm btn-outline" href="/admin/attempt/{{ attempt.id }}/timeline">{{ t('sittings.open') }}</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}{{ empty_state(t('common.empty')) }}{% endif %}
+  </div>
+  <p class="text-small text-muted" style="margin-top:12px">{{ t('sittings.later') }}</p>
+
+  {% if pages > 1 %}
+  <nav class="row" style="justify-content:center;gap:14px;margin-top:18px">
+    {% if page > 1 %}<a class="btn btn-sm btn-outline" href="?{{ {'q': q, 'order': order, 'page': page - 1} | urlencode }}">←</a>{% endif %}
+    <span class="text-small">{{ page }} / {{ pages }}</span>
+    {% if page < pages %}<a class="btn btn-sm btn-outline" href="?{{ {'q': q, 'order': order, 'page': page + 1} | urlencode }}">→</a>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}

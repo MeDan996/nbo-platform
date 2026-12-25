@@ -5,13 +5,16 @@ RFC 5737 documentation ranges (192.0.2/24, 198.51.100/24, 203.0.113/24) as
 private, and the IP rules skip private addresses by design, so using them here
 would make every network test pass vacuously.
 
-The central design tension: a school computer lab shares one public address, so
-blocking on a shared IP would lock out a whole class. These tests pin down that
-an allowlisted school network is exempt while an unvouched one is not.
+The central design tension: a school or a mobile operator shares one public address,
+and phones of one model share a fingerprint, so refusing on either would lock out honest
+students. These tests pin down that both only leave a note, and that the same browser
+used by two accounts is seen but not refused.
 """
 from __future__ import annotations
 
 from datetime import timedelta
+
+import pytest
 
 from app.db import utcnow
 from app.models.attempt import Attempt
@@ -28,7 +31,7 @@ from app.services.anticheat import (
 from tests.conftest import make_exam, make_question, make_user
 
 
-def _sat(db, exam, user, ip, fingerprint, status=AttemptStatus.SUBMITTED) -> Attempt:
+def _sat(db, exam, user, ip, fingerprint, status=AttemptStatus.SUBMITTED, browser=None) -> Attempt:
     attempt = Attempt(
         exam_id=exam.id,
         user_id=user.id,
@@ -37,6 +40,7 @@ def _sat(db, exam, user, ip, fingerprint, status=AttemptStatus.SUBMITTED) -> Att
         submitted_at=utcnow(),
         ip_address=ip,
         device_fingerprint=fingerprint,
+        browser_mark=browser,
         seen_ips=[ip],
     )
     db.add(attempt)
@@ -73,95 +77,62 @@ def test_a_live_attempt_can_always_be_resumed(db):
     assert decision.rule == "resume"
 
 
-def test_second_account_on_the_same_device_is_refused(db):
-    """The core retake defence: a new account in the same browser."""
-    question = make_question(db)
-    exam = make_exam(db, [question])
-    first = make_user(db, "first")
-    second = make_user(db, "second")
-    _sat(db, exam, first, "91.213.10.5", "same-device")
-
-    decision = check_exam_access(db, second, exam, "77.88.55.7", "same-device")
-    assert decision.denied
-    assert decision.rule == "duplicate_device"
-
-
-def test_unvouched_network_blocks_beyond_the_threshold(db):
-    question = make_question(db)
-    exam = make_exam(db, [question])
-    exam.anticheat_policy = {**exam.anticheat_policy, "ip_account_threshold": 3}
+def test_a_hundred_students_on_one_address_can_all_start(db):
+    exam = make_exam(db, [make_question(db)])
+    # As stored on exams made before the rule was dropped.
+    exam.anticheat_policy = {
+        **exam.anticheat_policy, "block_duplicate_ip": True, "ip_account_threshold": 3,
+        "block_duplicate_device": True,
+    }
     db.flush()
-
-    home_ip = "77.88.55.20"
-    for index in range(3):
-        _sat(db, exam, make_user(db, f"sibling{index}"), home_ip, f"fp-{index}")
-
-    newcomer = make_user(db, "newcomer")
-    decision = check_exam_access(db, newcomer, exam, home_ip, "fp-new")
-    assert decision.denied
-    assert decision.rule == "duplicate_ip"
+    for index in range(100):
+        user = make_user(db, f"pupil{index}")
+        assert check_exam_access(db, user, exam, "77.88.55.20", f"fp-{index}").allowed, index
+        _sat(db, exam, user, "77.88.55.20", f"fp-{index}")
 
 
-def test_allowlisted_school_lab_is_not_blocked(db):
-    """Thirty classmates behind one NAT address must all get to sit the paper."""
-    school = School(
-        name="Lyceum 61",
-        allowlisted_cidrs=["212.42.101.0/24"],
-        is_verified=True,
-        max_concurrent_from_ip=40,
-    )
-    db.add(school)
+def test_two_phones_of_one_model_are_two_students(db):
+    exam = make_exam(db, [make_question(db)])
+    first, second = make_user(db, "first"), make_user(db, "second")
+    _sat(db, exam, first, "91.213.10.5", "iphone-13", browser="mark-a")
+
+    decision = check_exam_access(db, second, exam, "77.88.55.7", "iphone-13", "mark-b")
+    assert decision.allowed
+    assert decision.context["browser_used_by_other"] is False
+
+    attempt = _sat(db, exam, second, "77.88.55.7", "iphone-13", browser="mark-b")
+    assert anticheat.analyse_attempt(db, attempt) == []
+    assert attempt.risk_score == 0
+
+
+@pytest.mark.parametrize("school_network, severity", [
+    (False, FlagSeverity.HIGH), (True, FlagSeverity.LOW),
+])
+def test_two_accounts_in_one_browser_are_noticed_not_refused(db, school_network, severity):
+    if school_network:
+        db.add(School(name="Lyceum", allowlisted_cidrs=["212.42.101.0/24"], is_verified=True))
+    exam = make_exam(db, [make_question(db)])
+    first, second = make_user(db, "first"), make_user(db, "second")
+    _sat(db, exam, first, "212.42.101.17", "pc", browser="mark-a")
+
+    decision = check_exam_access(db, second, exam, "212.42.101.17", "pc", "mark-a")
+    assert decision.allowed
+    assert decision.context["browser_used_by_other"] is True
+
+    attempt = _sat(db, exam, second, "212.42.101.17", "pc", browser="mark-a")
+    flag, = anticheat.analyse_attempt(db, attempt)
+    assert (flag.rule, flag.severity, flag.related_user_id) == ("shared_browser", severity, first.id)
+
+
+def test_admin_grant_gives_another_attempt(db):
+    exam = make_exam(db, [make_question(db)], max_attempts=1)
+    user = make_user(db)
+    _sat(db, exam, user, "91.213.10.5", "fp")
+    assert check_exam_access(db, user, exam, "91.213.10.5", "fp").denied
+
+    db.add(ExamAccessGrant(exam_id=exam.id, user_id=user.id, waived_rules=[]))
     db.flush()
-
-    question = make_question(db)
-    exam = make_exam(db, [question])
-    exam.anticheat_policy = {**exam.anticheat_policy, "ip_account_threshold": 3}
-    db.flush()
-
-    lab_ip = "212.42.101.17"
-    for index in range(12):
-        _sat(db, exam, make_user(db, f"pupil{index}"), lab_ip, f"lab-fp-{index}")
-
-    newcomer = make_user(db, "pupil99", school_id=school.id)
-    decision = check_exam_access(db, newcomer, exam, lab_ip, "lab-fp-99")
-    assert decision.allowed, decision.rule
-    assert decision.context["ip_allowlisted"] is True
-
-
-def test_school_lab_still_has_a_ceiling(db):
-    school = School(
-        name="Small lab",
-        allowlisted_cidrs=["212.42.102.0/24"],
-        is_verified=True,
-        max_concurrent_from_ip=3,
-    )
-    db.add(school)
-    db.flush()
-
-    question = make_question(db)
-    exam = make_exam(db, [question])
-    lab_ip = "212.42.102.5"
-    for index in range(3):
-        _sat(db, exam, make_user(db, f"small{index}"), lab_ip, f"small-fp-{index}")
-
-    decision = check_exam_access(db, make_user(db, "small99"), exam, lab_ip, "small-fp-99")
-    assert decision.denied
-    assert decision.rule == "school_ip_ceiling"
-
-
-def test_admin_grant_overrides_a_block(db):
-    """A participant wrongly blocked must be recoverable, not simply lost."""
-    question = make_question(db)
-    exam = make_exam(db, [question])
-    first = make_user(db, "first")
-    second = make_user(db, "second")
-    _sat(db, exam, first, "91.213.10.5", "shared-family-pc")
-
-    assert check_exam_access(db, second, exam, "91.213.10.5", "shared-family-pc").denied
-
-    db.add(ExamAccessGrant(exam_id=exam.id, user_id=second.id, waived_rules=[]))
-    db.flush()
-    assert check_exam_access(db, second, exam, "91.213.10.5", "shared-family-pc").allowed
+    assert check_exam_access(db, user, exam, "91.213.10.5", "fp").allowed
 
 
 def test_practice_mode_skips_device_and_network_checks(db):

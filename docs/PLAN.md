@@ -42,9 +42,10 @@ then the frequent requests are made small (#64, #65), then copies are added (#67
 
 Found by reading and testing the code, and more urgent than speed:
 
-- Two students with the same phone model can look like one device, and only 3 accounts may
-  start from one address. In round 1 this would refuse many honest students (#61).
-- Questions of a coming exam were offered in practice (#75). Mostly repaired on `dev`:
+- Two students with the same phone model looked like one device, and only 3 accounts could
+  start from one address (#61). Repaired on 24 Dec: neither refuses anyone now. Still to
+  check in production: Administration, Networks must show your real address.
+- Questions of a coming exam were offered in practice (#75). Mostly repaired on 24 Dec:
   questions are closed for practice until a reviewer opens them, and one on the paper of a
   coming exam cannot be opened. Left in #75: hide exam questions from other authors, and act
   when a question that is already open is put on a paper (now only a mark is shown).
@@ -52,9 +53,9 @@ Found by reading and testing the code, and more urgent than speed:
 
 ## Order
 
-1. **Promote what is on `dev`.** It contains the repair for lost answers.
-2. **Start now, in parallel:** the four decisions (#56 to #59), the load test (#60), and the
-   two bugs that need no decision (#61, #75).
+1. **Done 24 Dec:** the repair for lost answers and the new measurement are in production.
+2. **Start now, in parallel:** the four decisions (#56 to #59), the load test (#60), and
+   the rest of #75. #61 is done.
 3. **Before round 1:** everything marked "Round 1" below, ending with the two rehearsals
    (#78). Round 1 goes ahead only if the rehearsals pass.
 4. **Between rounds 1 and 2:** the flags run quietly on round 1 and their limits are set

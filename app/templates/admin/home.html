@@ -49,6 +49,7 @@
                 <div class="text-small text-muted">{{ exam.status }} ·
                   {{ exam.question_count }} {{ t('survival.questions') | lower }}</div></td>
               <td class="text-right nowrap">
+                <a class="btn btn-sm btn-outline" href="/admin/exams/{{ exam.id }}/sittings">{{ t('sittings.link') }}</a>
                 <a class="btn btn-sm btn-outline" href="/admin/exams/{{ exam.id }}/analysis">analysis</a>
                 <form method="post" action="/admin/exams/{{ exam.id }}/finalise" class="inline-form">
                   <button class="btn btn-sm btn-primary" type="submit">{{ t('admin.recompute') }}</button>
