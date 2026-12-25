@@ -78,9 +78,10 @@ _engine_kwargs: dict = dict(pool_pre_ping=True, future=True)
 if _is_sqlite:
     _engine_kwargs["connect_args"] = {"check_same_thread": False}
 else:
-    _engine_kwargs["pool_size"] = 5
+    # One for each request the gate lets in (app/gate.py), and a few for background work.
+    _engine_kwargs["pool_size"] = 10
     _engine_kwargs["connect_args"] = {"connect_timeout": 5}
-    _engine_kwargs["max_overflow"] = 10
+    _engine_kwargs["max_overflow"] = max(0, settings.request_slots + 5 - 10)
 
 engine = create_engine(settings.database_url, **_engine_kwargs)
 

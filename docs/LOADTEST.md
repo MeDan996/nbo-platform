@@ -1,0 +1,65 @@
+# Load test
+
+Imitates a whole round of the olympiad: students sign in, start within a few minutes, answer,
+lose their connection, and submit. Afterwards it asks the server for every answer they gave.
+
+**It never touches production.** The tool works only with a site that calls itself `loadtest`
+(`NBO_ENV_LABEL=loadtest`); production has no label and dev is called `dev`. It fills only an
+empty database.
+
+## One command
+
+Needs an empty Postgres database whose name contains `loadtest`. It starts a copy of the site
+on your machine, fills it, runs the round, prints the report and stops the copy.
+
+```bash
+uv run python -m loadtest --students 20000 --database postgresql://user:password@localhost/nbo_loadtest
+```
+
+Use a new database for each run.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--students` | 20000 | Students whose load is imitated |
+| `--speed` | 60 | How much faster than life. 20,000 students at 60 are 334 imitated ones working 60 times faster, and a 3-hour exam takes 3 minutes. `1` imitates every student in real time |
+| `--exam-minutes`, `--questions` | 180, 50 | The exam |
+| `--sign-in-minutes`, `--rush-minutes` | 30, 5 | How long signing in and pressing Start are spread over |
+| `--offline` | 0.1 | Share of students who lose their connection once for 1 to 5 minutes |
+| `--finished` | 0 | Sittings that are over before the test, for work that grows with their number |
+| `--workers` | 1 | Processes of the copy of the site |
+| `--processes` | 2 | Processes that imitate students |
+| `--save` | | Write the report to a file, and the numbers to a `.json` beside it |
+
+## A separate site on a server
+
+The figures of one machine do not show what several servers can do. For that, make a third
+Railway environment with its own Postgres and `NBO_ENV_LABEL=loadtest`, fill it, and run the
+test from another machine:
+
+```bash
+NBO_ENV_LABEL=loadtest NBO_DATABASE_URL=<its database> uv run python -m loadtest --seed-only --students 20000
+```
+
+```bash
+uv run python -m loadtest --students 20000 --url https://<its address>
+```
+
+Give the same `--students` and `--speed` to both. Servers cost money while they run, and a host may take a
+heavy test for an attack: tell them beforehand.
+
+## Reading the report
+
+- **Passed** means: everyone submitted, no answer was lost, no request failed, and 95% of
+  answers were safe within 1 second of the student giving them.
+- "From an answer to it being safe" is what matters to a student. It includes waiting behind
+  the previous save and all retries.
+- If the report says that the tester itself was overloaded, the waiting times are too bad.
+
+## What it does not show
+
+- Compressing time keeps the number of requests a second, but not the number of rows or open
+  connections: 334 sittings, not 20,000. Use `--finished` for the first. Before round 1, run
+  it once with `--speed 1`.
+- Clicks of one student come faster than in life, so several can be joined into one save when
+  the site is slow. A site that fails the test would do a little worse in life, not better.
+- Pictures are not loaded, and all students share a fast network.

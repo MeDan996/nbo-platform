@@ -36,6 +36,10 @@ test, 50 true/false questions. Rough figures, but the gaps are far larger than t
 | Rating of an exam | 4 s for 500 | about 2 hours |
 | Exam events | 480 bytes each | 30 million rows, about 14 GB |
 
+**Load test of 25 Dec** (#60, [report](loadtest/2026-12-25-baseline.md), [how to run it](LOADTEST.md)):
+one process carries fewer than 1,000 students. It also found that about 40 requests at once
+stopped the whole site for 30 seconds, and that saving had become slow; both are repaired.
+
 More servers alone do not solve this: submitting, statistics and ratings grow with the square
 of the number of students or load everything each time. Those are repaired first (#62, #63),
 then the frequent requests are made small (#64, #65), then copies are added (#67).
@@ -54,8 +58,8 @@ Found by reading and testing the code, and more urgent than speed:
 ## Order
 
 1. **Done 24 Dec:** the repair for lost answers and the new measurement are in production.
-2. **Start now, in parallel:** the four decisions (#56 to #59), the load test (#60), and
-   the rest of #75. #61 is done.
+2. **Start now, in parallel:** the four decisions (#56 to #59), the rest of #75, and
+   #62 (submitting). #60 and #61 are done.
 3. **Before round 1:** everything marked "Round 1" below, ending with the two rehearsals
    (#78). Round 1 goes ahead only if the rehearsals pass.
 4. **Between rounds 1 and 2:** the flags run quietly on round 1 and their limits are set
