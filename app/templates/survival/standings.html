@@ -6,6 +6,7 @@
   <a class="text-small" href="/survival/{{ exam.slug }}">← {{ exam.localized_title(locale) }}</a>
   <h1 style="margin-top:12px">{{ t('nav.leaderboard') }}</h1>
 
+  {% if exam_stats %}
   <div class="grid grid-2" style="margin-bottom:20px">
     <div class="card">
       <h3 style="font-size:16px">{{ t('results.distribution') }}</h3>
@@ -23,6 +24,8 @@
       </table>
     </div>
   </div>
+
+  {% else %}<div class="flash flash-info" style="margin:18px 0">{{ t('results.not_ready') }}</div>{% endif %}
 
   <div class="card card-flush">
     <div class="table-wrap">

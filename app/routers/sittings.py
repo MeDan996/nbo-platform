@@ -5,6 +5,7 @@ import random
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import joinedload, lazyload
 
 from app.models.analytics import AttemptMetrics
 from app.models.attempt import Attempt
@@ -52,7 +53,8 @@ def sittings(
     total = int(ctx.db.scalar(select(func.count()).select_from(base.subquery())) or 0)
     attempts = list(
         ctx.db.scalars(
-            base.order_by(ORDERS[order], Attempt.id.desc()).offset((page - 1) * PAGE).limit(PAGE)
+            base.options(lazyload(Attempt.answers), joinedload(Attempt.user))
+            .order_by(ORDERS[order], Attempt.id.desc()).offset((page - 1) * PAGE).limit(PAGE)
         )
     )
     measured = {

@@ -2,6 +2,7 @@
 from app.models.analytics import (
     AttemptMetrics,
     DailyActivity,
+    ExamClosing,
     ExamStatistics,
     RatingChange,
     TopicMastery,
@@ -90,6 +91,7 @@ __all__ = [
     "Exam",
     "ExamAccessDenial",
     "ExamAccessGrant",
+    "ExamClosing",
     "ExamEnrollment",
     "ExamMode",
     "ExamQuestion",

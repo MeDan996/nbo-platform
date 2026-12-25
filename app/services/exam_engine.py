@@ -8,10 +8,11 @@ what it should have been shown.
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
@@ -382,100 +383,111 @@ class FinalisationReport:
     flagged_attempts: int = 0
     # False if there were too many sittings to compare their answers.
     compared: bool = True
+    # Sittings that could not be marked, and are left out.
+    unmarked: int = 0
 
 
-def finalise_exam(db: Session, exam: Exam, apply_ratings: bool = True) -> FinalisationReport:
-    """Close the books on an exam: rank the field, apply ratings, cache stats.
+def finalise_exam(
+    db: Session, exam: Exam, apply_ratings: bool = True, step: Callable[[str], None] = lambda name: None
+) -> FinalisationReport:
+    """Close the books on an exam: rank the field, apply ratings, store its statistics.
 
     Safe to re-run. Rating is applied at most once per attempt, guarded by the
     unique constraint on `rating_changes`, so a second call will not double-count.
+    `step` is called before each part, and may commit.
     """
+    from app.services import marking  # it uses this module
+
     report = FinalisationReport()
 
     # Sweep up anyone whose browser died without submitting.
-    for stale in db.scalars(
-        select(Attempt).where(
-            Attempt.exam_id == exam.id, Attempt.status == AttemptStatus.IN_PROGRESS
+    step("submitting")
+    left = list(
+        db.scalars(
+            select(Attempt.id).where(
+                Attempt.exam_id == exam.id, Attempt.status == AttemptStatus.IN_PROGRESS
+            )
         )
-    ):
-        submit_attempt(db, stale, auto=True)
-    from app.services import marking  # it uses this module
-
-    marking.mark_exam(db, exam)
+    )
+    for at in range(0, len(left), 200):
+        for attempt in db.scalars(select(Attempt).where(Attempt.id.in_(left[at:at + 200]))).all():
+            submit_attempt(db, attempt, auto=True)
+        db.flush()
+        step("submitting")
+    step("marking")
+    report.unmarked = marking.mark_exam(db, exam, step)
+    step("comparing")
     report.compared = anticheat.compare_sittings(db, exam)
-
-    ranked = stats.rank_attempts(db, exam)
-    report.participants = len(ranked)
-    report.flagged_attempts = sum(1 for a in ranked if a.is_flagged)
-
-    if apply_ratings and exam.is_rated and ranked:
+    step("ranking")
+    report.participants = stats.rank_attempts(db, exam)
+    report.flagged_attempts = int(
+        db.scalar(
+            select(func.count(Attempt.id)).where(
+                Attempt.exam_id == exam.id, stats.MARKED, Attempt.is_flagged.is_(True)
+            )
+        )
+        or 0
+    )
+    if apply_ratings and exam.is_rated and report.participants:
+        step("rating")
         report.rated = True
-        report.rating_changes = _apply_ratings(db, exam, ranked)
+        report.rating_changes = _apply_ratings(db, exam)
 
+    step("statistics")
     stats.compute_exam_statistics(db, exam)
     if exam.status is not ExamStatus.ARCHIVED:
         exam.status = ExamStatus.CLOSED
     return report
 
 
-def _apply_ratings(db: Session, exam: Exam, ranked: list[Attempt]) -> int:
-    already_rated = set(
-        db.scalars(select(RatingChange.attempt_id).where(RatingChange.exam_id == exam.id))
-    )
+def _apply_ratings(db: Session, exam: Exam) -> int:
     # A voided attempt is excluded from the field entirely: a confirmed cheat
     # should not distort anybody else's rating change.
-    eligible = [
-        a for a in ranked if a.status is not AttemptStatus.VOIDED and a.id not in already_rated
-    ]
-    if len(eligible) < 2:
+    rated = select(RatingChange.attempt_id).where(RatingChange.exam_id == exam.id)
+    field = db.execute(
+        select(
+            Attempt.id, Attempt.user_id, Attempt.raw_score, Attempt.submitted_at,
+            User.rating, User.peak_rating, User.rated_contests,
+        )
+        .join(User, User.id == Attempt.user_id)
+        .where(Attempt.exam_id == exam.id, stats.MARKED, Attempt.id.not_in(rated))
+        .order_by(Attempt.raw_score.desc(), Attempt.submitted_at, Attempt.id)
+    ).all()
+    if len(field) < 2:
         return 0
 
-    users = {a.user_id: db.get(User, a.user_id) for a in eligible}
+    now = utcnow()
     competitors = [
         Competitor(
-            user_id=a.user_id,
-            rating=users[a.user_id].rating if users[a.user_id] else 1200,
-            score=a.raw_score,
-            tiebreak=(a.submitted_at or utcnow()).timestamp(),
+            user_id=row.user_id, rating=row.rating, score=row.raw_score,
+            tiebreak=(row.submitted_at or now).timestamp(),
         )
-        for a in eligible
+        for row in field
     ]
     compute_ratings(competitors)
-    by_user = {c.user_id: c for c in competitors}
 
-    now = utcnow()
-    changed = 0
-    for attempt in eligible:
-        competitor = by_user[attempt.user_id]
-        user = users[attempt.user_id]
-        if user is None:
-            continue
-        attempt.rating_before = competitor.rating
-        attempt.rating_after = competitor.new_rating
-        attempt.rating_delta = competitor.delta
-        attempt.performance = competitor.performance
-
-        user.rating = competitor.new_rating
-        user.peak_rating = max(user.peak_rating, competitor.new_rating)
-        user.rated_contests += 1
-
-        db.add(
-            RatingChange(
-                user_id=user.id,
-                exam_id=exam.id,
-                attempt_id=attempt.id,
-                rating_before=competitor.rating,
-                rating_after=competitor.new_rating,
-                delta=competitor.delta,
-                rank=competitor.rank,
-                participants=len(competitors),
-                seed=round(competitor.seed, 3),
-                performance=competitor.performance,
-                at=now,
-            )
-        )
-        changed += 1
-    return changed
+    attempts, changes, users = [], [], {}
+    for row, c in zip(field, competitors):
+        attempts.append({
+            "id": row.id, "rating_before": c.rating, "rating_after": c.new_rating,
+            "rating_delta": c.delta, "performance": c.performance,
+        })
+        users[row.user_id] = {
+            "id": row.user_id, "rating": c.new_rating,
+            "peak_rating": max(row.peak_rating, c.new_rating),
+            "rated_contests": row.rated_contests + 1,
+        }
+        changes.append({
+            "user_id": row.user_id, "exam_id": exam.id, "attempt_id": row.id,
+            "rating_before": c.rating, "rating_after": c.new_rating, "delta": c.delta,
+            "rank": c.rank, "participants": len(field), "seed": round(c.seed, 3),
+            "performance": c.performance, "at": now,
+        })
+    stats.update_many(db, Attempt, attempts)
+    stats.update_many(db, User, list(users.values()))
+    for at in range(0, len(changes), 2000):
+        db.execute(insert(RatingChange), changes[at:at + 2000])
+    return len(changes)
 
 
 def attempt_progress(attempt: Attempt) -> dict:
