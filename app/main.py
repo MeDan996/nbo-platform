@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import UPLOAD_DIR, settings
 from app.db import Base, engine, get_db
+from app.gate import Gate
 from app.routers import admin, api, api_tokens, archive, archive_transfer, auth, creative, imports, issues, media, practice, public, sittings, survival, userstats
 from app.templating import templates
 
@@ -145,6 +146,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    app.add_middleware(Gate, slots=settings.request_slots)
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     app.include_router(media.router)

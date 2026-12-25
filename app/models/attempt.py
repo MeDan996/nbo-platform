@@ -17,7 +17,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, EnumType, UtcDateTime
-from app.models.enums import AttemptStatus, EventKind, QuestionType
+from app.models.enums import AttemptStatus, EventKind
 
 if TYPE_CHECKING:
     from app.models.exam import Exam, ExamQuestion
@@ -143,11 +143,8 @@ class AttemptAnswer(Base):
             return bool(str(self.response.get("text") or "").strip())
         if "value" in self.response:
             return self.response.get("value") is not None
-        if self.exam_question is not None and self.exam_question.question.question_type in (
-            QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI,
-        ):
-            # Every box is saved as true or false, so only a ticked one is an answer.
-            return any(v is True for v in self.response.values())
+        # A choice question with nothing ticked is stored as {}, see save_answer. Looking up
+        # the type of the question here would cost queries for every answer of every save.
         return any(v is not None for v in self.response.values())
 
 

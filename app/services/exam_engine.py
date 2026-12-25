@@ -246,6 +246,8 @@ def save_answer(
         cleaned = {"text": str(response.get("text") or "")[:20000]}
     else:
         cleaned = {k: v for k, v in response.items() if str(k) in valid_ids}
+        if qtype in (QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI) and not any(cleaned.values()):
+            cleaned = {}  # every box is sent as true or false; none ticked is no answer
 
     # The player also saves when a question is only left, to record the time.
     changes = _changes(answer.response or {}, cleaned, qtype)

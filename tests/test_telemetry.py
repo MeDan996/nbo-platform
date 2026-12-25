@@ -84,6 +84,9 @@ def test_a_visited_choice_question_is_not_an_answered_one(db):
         db, attempt, answer.exam_question_id, {i: i == ids[2] for i in ids}
     )
     assert answer.is_answered and answer.revision_count == 1
+    # Unticking it again leaves no answer.
+    exam_engine.save_answer(db, attempt, answer.exam_question_id, {i: False for i in ids})
+    assert answer.response == {} and not answer.is_answered
 
 
 # --- Departures ------------------------------------------------------------- #

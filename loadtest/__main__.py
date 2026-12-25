@@ -116,7 +116,10 @@ def main() -> None:
     finally:
         if server is not None:
             server.terminate()
-            server.wait(15)
+            try:
+                server.wait(15)
+            except subprocess.TimeoutExpired:
+                server.kill()  # too busy to stop politely; the report still counts
 
     result = summarise(parts, args.students, imitated)
     about = (f"{args.exam_minutes:g}-minute exam of {args.questions} questions, imitated {args.speed:g} times faster "

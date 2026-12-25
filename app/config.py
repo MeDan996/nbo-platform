@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     # How many requests for question bank imports run at the same time. 0 turns
     # the background work off.
     import_workers: int = 3
+    # Requests that are worked on at the same time by one process. Each may hold a database
+    # connection, so processes x (this + 5) has to stay below what Postgres allows (100).
+    request_slots: int = 30
     # Computes the measures of finished exams in the background. 0 turns it off.
     metrics_workers: int = 1
     # The Azure OpenAI deployment that features such as the editor's translate
