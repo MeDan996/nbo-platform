@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from datetime import timedelta
 
 from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.db import utcnow
+from app.db import get_db, utcnow
 from app.models.attempt import Attempt
 from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus
 from app.models.exam import Exam
@@ -107,6 +109,35 @@ def exam_detail(slug: str, ctx: PageContext = Depends(get_context)):
         my_attempts=my_attempts,
         decision=decision,
         results_released=exam.results_released(),
+        ahead=_paper_ahead(ctx, exam, my_attempts),
+    )
+
+
+def _paper_ahead(ctx: PageContext, exam: Exam, my_attempts: list[Attempt]) -> str:
+    """The address of the locked paper, for a student who is waiting for the start, so that
+    20,000 of them do not fetch it in the same minute."""
+    if ctx.user is None or my_attempts or exam.mode is ExamMode.PRACTICE:
+        return ""
+    now = utcnow()
+    soon = exam.opens_at is None or exam.opens_at - now <= timedelta(hours=24)
+    over = exam.closes_at is not None and exam.closes_at < now
+    if exam.status not in (ExamStatus.OPEN, ExamStatus.SCHEDULED) or not soon or over:
+        return ""
+    return f"/survival/paper/{paper.locked(ctx.db, exam, ctx.locale)}"
+
+
+@router.get("/paper/{name}")
+def paper_file(name: str, db: Session = Depends(get_db)):
+    """A locked paper. Anybody may have it: it says nothing without its key. A name always
+    means the same file, so browsers and content networks may keep it for ever."""
+    data = paper.file(db, name) if len(name) == 40 else None
+    if data is None:
+        # Not to be remembered: the file may be about to be written.
+        raise HTTPException(status_code=404, detail="common.not_found", headers={"Cache-Control": "no-store"})
+    return Response(
+        data,
+        media_type="application/octet-stream",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
     )
 
 
@@ -165,33 +196,34 @@ def player(attempt_id: int, ctx: PageContext = Depends(get_context)):
     if attempt.status is not AttemptStatus.IN_PROGRESS:
         return redirect(ctx, f"/survival/attempt/{attempt.id}/result")
 
-    answers = exam_engine.ordered_answers(ctx.db, attempt)
-    questions = []
-    for index, answer in enumerate(answers, start=1):
-        exam_question = answer.exam_question
-        question = exam_question.question
-        order = exam_engine.statement_order(attempt, exam_question.id)
-        by_id = {s.id: s for s in question.statements}
-        statements = [by_id[sid] for sid in order if sid in by_id] or list(question.statements)
-        questions.append(
+    exam = attempt.exam
+    # A practice set has one student, so there is no point in making a file of it.
+    name = "" if exam.mode is ExamMode.PRACTICE else paper.locked(ctx.db, exam, ctx.locale)
+    given = {a.exam_question_id: a for a in attempt.answers}
+    data = {
+        "file": f"/survival/paper/{name}" if name else "",
+        "key": paper.key_of(name).hex() if name else "",
+        "plain": f"/survival/attempt/{attempt.id}/paper?lang={ctx.locale}",
+        "order": [
             {
-                "index": index,
-                "answer": answer,
-                "exam_question": exam_question,
-                "question": question,
-                "statements": statements,
-                "section": exam_question.section,
+                "eq": entry["eq"],
+                "statements": entry.get("statements", []),
+                "response": given[entry["eq"]].response or {},
+                "flagged": given[entry["eq"]].flagged_for_review,
+                "seconds": given[entry["eq"]].seconds_spent,
             }
-        )
-
+            for entry in attempt.question_order or []
+            if entry["eq"] in given
+        ],
+    }
     response = templates.page(
         ctx,
         "survival/player.html",
         nav="",
         body_class="exam-mode",
         attempt=attempt,
-        exam=attempt.exam,
-        questions=questions,
+        exam=exam,
+        data=data,
         progress=exam_engine.attempt_progress(attempt),
         seconds_remaining=attempt.seconds_remaining(utcnow()),
         elapsed_ms=telemetry.elapsed_ms(attempt),
@@ -200,6 +232,18 @@ def player(attempt_id: int, ctx: PageContext = Depends(get_context)):
     # An old copy from the browser's cache would show, and could save, old answers.
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@router.get("/attempt/{attempt_id}/paper")
+def plain_paper(attempt_id: int, ctx: PageContext = Depends(get_context)):
+    """The questions, not locked, for one student who has started. The exam page asks for them
+    if it cannot get or open the file, and for practice."""
+    attempt = _get_attempt(ctx, attempt_id)
+    if attempt.status is not AttemptStatus.IN_PROGRESS:
+        raise HTTPException(status_code=409, detail="attempt_not_live")
+    return JSONResponse(
+        paper.shown(ctx.db, attempt.exam, ctx.locale), headers={"Cache-Control": "no-store"}
+    )
 
 
 @router.post("/attempt/{attempt_id}/answer")

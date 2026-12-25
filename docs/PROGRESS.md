@@ -16,7 +16,7 @@ issue, test and migration figures are out of date.
 
 **State**
 
-- Production (`master`, `d98d89c`, promoted 25 Dec) has everything built so far. The open
+- Production (`master`, `d713c36`, promoted 25 Dec) has everything built so far. The open
   issues are the plan, #56 to #95. `dev` is ahead of `master` only by notes.
 - Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
@@ -64,8 +64,12 @@ issue, test and migration figures are out of date.
 - The load test (issue 60) and the repair of the freeze it found (`app/gate.py`) are in production
   since 25 Dec.
 - Background marking (issue 62) is in production since 25 Dec.
-- Closing exams in the background and stored figures (issue 63) are on `dev` since 25 Dec.
-- 529 tests pass, 2 are skipped. One migration head: `b5d6e7f8a9c0`.
+- Closing exams in the background and stored figures (issue 63) are in production since 25 Dec.
+- The locked exam paper (issue 64) is on `dev` since 25 Dec, with a repair of signing in: a class
+  that signed in at the same moment from a new address got error pages.
+- **To do in Railway:** switch on the CDN for the web service, so that papers and figures come
+  from it.
+- 543 tests pass, 2 are skipped. One migration head: `c6e7f8a9b0d1`.
 
 **Working on the next issues**
 

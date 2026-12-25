@@ -41,13 +41,22 @@ from app.models.exam import Exam, ExamQuestion, ExamSection
 from app.models.media import MediaFile
 from app.models.security import AuditLog
 from app.responses import redirect
-from app.services import figure_edit, llm, practice_pool, translation
+from app.services import figure_edit, llm, paper, practice_pool, translation
 from app.services.auth import require_author, require_reviewer
 from app.services.scoring import default_curve, expected_guessing_score, resolve_curve
 from app.services.slugs import unique_exam_slug
 from app.templating import PageContext, get_context, templates
 
-router = APIRouter(prefix="/creative", tags=["creative"])
+def _paper_may_change(request: Request):
+    """Whatever an author saves may be on a paper that is kept in memory."""
+    yield
+    if request.method != "GET":
+        paper.forget()
+
+
+router = APIRouter(
+    prefix="/creative", tags=["creative"], dependencies=[Depends(_paper_may_change, scope="request")]
+)
 
 LABELS = "ABCDEFGH"
 ALLOWED_IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
@@ -1187,4 +1196,7 @@ def publish_exam(exam_id: int, ctx: PageContext = Depends(get_context)):
         )
     )
     ctx.db.flush()
+    paper.forget()
+    for locale in settings.locales:  # so that the first students do not wait for it
+        paper.locked(ctx.db, exam, locale)
     return redirect(ctx, f"/creative/exams/{exam.id}")

@@ -1,0 +1,62 @@
+{# One question of a paper, the same for every student (services/paper.py). The browser puts in
+   the number, the statements in the student's order and the saved answer (exam-paper.js).
+   Never print here which statement is right: this is sent to students during the exam. #}
+{% from "_macros.html" import question_figures %}
+<article class="question-card" hidden
+               data-question-card
+               data-exam-question-id="{{ eq.id }}"
+               data-question-type="{{ q.question_type }}">
+
+        <header class="question-head">
+          <span class="question-number" data-number></span>
+          {% if eq.section %}
+            <span class="badge badge-blue">{{ eq.section.localized_title(locale) }}</span>
+          {% endif %}
+          <span class="badge badge-outline">{{ eq.points | points }} {{ t('survival.points') | lower }}</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-sm btn-outline" data-flag aria-pressed="false">
+            ⚑ {{ t('survival.mark_review') }}
+          </button>
+        </header>
+
+        <div class="question-body">
+          {% if tr and tr.title %}<h3>{{ tr.title }}</h3>{% endif %}
+          {{ (tr.stem if tr else '') | md | safe }}
+          {% if tr and tr.instructions %}
+            <div class="panel panel-info" style="margin-top:14px">{{ tr.instructions | md | safe }}</div>
+          {% endif %}
+        </div>
+
+        {{ question_figures(q.figures, q.display_locale(locale) or locale) }}
+
+        {% if q.question_type in ('tf_block',) %}
+          <div class="panel" style="margin:0 24px 8px;font-size:13.5px;color:var(--muted)">
+            {{ t('survival.tf_hint') }}
+          </div>
+          <div class="statements" data-statements></div>
+
+        {% elif q.question_type in ('mcq_single', 'mcq_multi') %}
+          <div class="choices" data-statements></div>
+
+        {% elif q.question_type == 'numeric' %}
+          <div class="statements">
+            <input type="number" step="any" data-numeric
+                   placeholder="0.00" style="max-width:240px">
+            {% if q.answer_spec and q.answer_spec.get('unit') %}
+              <span class="text-muted">{{ q.answer_spec.get('unit') }}</span>
+            {% endif %}
+          </div>
+
+        {% else %}
+          <div class="statements">
+            <textarea data-text rows="8"
+                      placeholder="…"></textarea>
+          </div>
+        {% endif %}
+
+        <footer class="exam-footer">
+          <button type="button" class="btn btn-outline" data-nav-prev>← {{ t('survival.previous') }}</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-primary" data-nav-next>{{ t('survival.next') }} →</button>
+        </footer>
+      </article>

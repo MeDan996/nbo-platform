@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (529 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (543 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -88,8 +88,15 @@ question are not recognised as duplicates; review error messages are in English 
   compare, rank, rate, statistics. Each step can be repeated. The same thread brings ranks and
   statistics up to date when an exam is over or a sitting is voided. **Pages only read**
   `stats.stored_statistics`; never compute figures of a whole exam in a page.
-- `services/paper.py` keeps the finished questions of an exam in memory for a minute, for all
-  students. It contains the key: use it only where results are released.
+- **The exam paper** (`services/paper.py`) is prepared once for all students. `locked` is an
+  encrypted file for each language (`exam_papers`), served at `/survival/paper/<name>` for ever,
+  so that a content network can hand it out, also before the start. The key of the file comes with
+  the exam page. `exam-paper.js` unlocks it and puts in the student's order and answers; if that
+  fails, it asks `/survival/attempt/<id>/paper`. **Never put the right answers into
+  `_paper_question.html` or `_paper_statement.html`** (`tests/test_paper.py` checks it).
+  `reviewed` does contain them: only where results are released.
+- Many people do the same thing in the same moment. Never look for a row and then insert it:
+  use `on_conflict_do_nothing` (`anticheat._add_if_new`) or lock a row first.
 - Exams have a window, a duration, attempts, rated or not, shuffling of questions and
   statements, allowed grades and schools, and enrolment.
 - IBO partial-credit curve for true/false blocks (`services/scoring.py`).

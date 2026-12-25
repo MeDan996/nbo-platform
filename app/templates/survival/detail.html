@@ -65,6 +65,13 @@
     </p>
   {% endif %}
 
+  {% if ahead %}
+  <script>
+    /* The locked paper, at a random moment within a minute. The exam page then has it already. */
+    setTimeout(function () { fetch({{ ahead | tojson }}).catch(function () {}); }, Math.random() * 60000);
+  </script>
+  {% endif %}
+
   {% if my_attempts %}
   <h2 style="margin-top:32px;font-size:20px">{{ t('landing.stat.attempts') }}</h2>
   <div class="card card-flush">

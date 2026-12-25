@@ -14,7 +14,8 @@
  *  4. Navigation must work offline. Every question is already in the DOM; moving
  *     between them is a class toggle, not a network request.
  */
-(function () {
+/* Called by exam-paper.js once the questions are on the page. */
+window.NBO_EXAM = function (openedAt) {
   "use strict";
 
   var root = document.getElementById("exam-root");
@@ -30,7 +31,8 @@
   var saveEl = document.getElementById("save-state");
   var saveLabel = document.getElementById("save-label");
   var current = 0;
-  var remaining = parseInt(root.dataset.remaining || "0", 10);
+  /* The page came at `openedAt`; getting the questions took a while since then. */
+  var remaining = parseInt(root.dataset.remaining || "0", 10) - Math.round((Date.now() - openedAt) / 1000);
   var submitted = false;
   var unloading = false;
 
@@ -421,7 +423,7 @@
 
   /* Milliseconds since the attempt started. The server corrects it: a computer's
      clock can be changed, and stands still in some browsers while it sleeps. */
-  var clockBase = parseInt(root.dataset.elapsedMs || "0", 10) - Date.now();
+  var clockBase = parseInt(root.dataset.elapsedMs || "0", 10) - openedAt;
   function setClock(serverMs) {
     if (typeof serverMs !== "number") return;
     if (Math.abs(serverMs - clockBase - Date.now()) > 2000) clockBase = serverMs - Date.now();
@@ -628,5 +630,17 @@
   if (document.hidden) emit("tab_hidden");
   show(0);
   askFullscreen();
+
+  /* The pictures of the other questions, one after the other, so that moving on works
+     without a connection. */
+  var pictures = Array.prototype.slice.call(document.querySelectorAll("[data-question-card] img"));
+  setTimeout(function fetchNext() {
+    var picture = pictures.shift();
+    if (!picture) return;
+    if (picture.complete && picture.naturalWidth) { fetchNext(); return; }
+    var copy = new Image();
+    copy.onload = copy.onerror = fetchNext;
+    copy.src = picture.src;
+  }, 3000);
   if (!Object.keys(pending).length) setSaveState("saved");
-})();
+};

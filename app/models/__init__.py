@@ -55,6 +55,7 @@ from app.models.exam import (
     DEFAULT_ANTICHEAT_POLICY,
     Exam,
     ExamEnrollment,
+    ExamPaper,
     ExamQuestion,
     ExamSection,
 )
@@ -94,6 +95,7 @@ __all__ = [
     "ExamClosing",
     "ExamEnrollment",
     "ExamMode",
+    "ExamPaper",
     "ExamQuestion",
     "ExamSection",
     "ExamStatistics",

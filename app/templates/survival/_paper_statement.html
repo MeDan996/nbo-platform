@@ -1,0 +1,18 @@
+{# One statement or choice of a paper. Never print here whether it is right. #}
+{% if q.question_type == 'tf_block' %}
+<div class="statement" data-statement data-statement-id="{{ id }}">
+  <div class="st-label" data-letter></div>
+  <div class="st-text">{{ text | md | safe }}</div>
+  <div class="tf-group">
+    <button type="button" class="tf-btn" data-value="true" aria-pressed="false">{{ t('survival.true') }}</button>
+    <button type="button" class="tf-btn" data-value="false" aria-pressed="false">{{ t('survival.false') }}</button>
+    <button type="button" class="tf-clear">{{ t('survival.clear') }}</button>
+  </div>
+</div>
+{% elif q.question_type in ('mcq_single', 'mcq_multi') %}
+<label class="choice">
+  <input type="{{ 'radio' if q.question_type == 'mcq_single' else 'checkbox' }}"
+         name="q{{ eq.id }}" data-choice data-statement-id="{{ id }}">
+  <span>{{ text | md | safe }}</span>
+</label>
+{% endif %}
