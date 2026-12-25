@@ -44,27 +44,43 @@ def start_copy(database: str, port: int, workers: int, speed_minutes: int, imita
         raise SystemExit(f"Refused: the name of the database must contain '{LABEL}'.")
     env = {**os.environ, "NBO_DATABASE_URL": database, "NBO_ENV_LABEL": LABEL, "NBO_IMPORT_WORKERS": "0",
            "NBO_DEBUG": "false", "NBO_BOOTSTRAP_ADMIN_EMAIL": "", "NBO_BOOTSTRAP_ADMIN_PASSWORD": ""}
-    server = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port), "--log-level", "warning",
-         "--workers", str(workers), "--no-access-log"], env=env)
     url = f"http://127.0.0.1:{port}"
-    for _ in range(120):
-        time.sleep(0.5)
-        if server.poll() is not None:
-            raise SystemExit("The copy of the site did not start.")
-        try:
-            if httpx.get(f"{url}/healthz", timeout=5).status_code == 200:
-                break
-        except httpx.HTTPError:
-            continue
+    # One process makes the tables. Several would all try to, at the same moment (issue 67).
+    server = _serve(env, port, 1)
     seeding = subprocess.run(
         [sys.executable, "-m", "loadtest", "--seed-only", "--students", str(imitated), "--speed", "1",
          "--questions", str(args.questions), "--real-minutes", str(speed_minutes),
          "--finished", str(args.finished)], env=env)
+    if seeding.returncode or workers > 1:
+        _stop(server)
     if seeding.returncode:
-        server.terminate()
         raise SystemExit(seeding.returncode)
-    return server, url
+    return (server if workers == 1 else _serve(env, port, workers)), url
+
+
+def _serve(env: dict, port: int, workers: int):
+    server = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port), "--log-level", "warning",
+         "--workers", str(workers), "--no-access-log"], env=env)
+    for _ in range(120):
+        time.sleep(0.5)
+        if server.poll() is not None:
+            break
+        try:
+            if httpx.get(f"http://127.0.0.1:{port}/healthz", timeout=5).status_code == 200:
+                return server
+        except httpx.HTTPError:
+            continue
+    _stop(server)
+    raise SystemExit("The copy of the site did not start.")
+
+
+def _stop(server) -> None:
+    server.terminate()
+    try:
+        server.wait(15)
+    except subprocess.TimeoutExpired:
+        server.kill()  # too busy to stop politely
 
 
 def main() -> None:
@@ -115,11 +131,7 @@ def main() -> None:
         parts, imitated = drive(url, args.students, plan, args.processes)
     finally:
         if server is not None:
-            server.terminate()
-            try:
-                server.wait(15)
-            except subprocess.TimeoutExpired:
-                server.kill()  # too busy to stop politely; the report still counts
+            _stop(server)
 
     result = summarise(parts, args.students, imitated)
     about = (f"{args.exam_minutes:g}-minute exam of {args.questions} questions, imitated {args.speed:g} times faster "
