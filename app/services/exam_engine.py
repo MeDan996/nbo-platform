@@ -191,7 +191,7 @@ def statement_order(attempt: Attempt, exam_question_id: int) -> list[int]:
     return []
 
 
-def _changes(old: dict, new: dict, qtype: QuestionType) -> dict:
+def changes_between(old: dict, new: dict, qtype: QuestionType) -> dict:
     """What differs between two responses, as {key: [before, after]}.
 
     An empty box and one never touched are the same thing. For written answers only the
@@ -213,6 +213,24 @@ def _changes(old: dict, new: dict, qtype: QuestionType) -> dict:
                 before, after = len(before or ""), len(after or "")
             changed[str(key)] = [before, after]
     return changed
+
+
+def clean_response(qtype: QuestionType, valid_ids: set[str], response: dict) -> dict:
+    """Only what belongs to this question, so that a crafted request cannot store anything
+    else, such as statements of another question."""
+    if qtype is QuestionType.NUMERIC:
+        value = response.get("value")
+        number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        return {"value": value if number or (isinstance(value, str) and len(value) <= 40) else None}
+    if qtype in (QuestionType.SHORT_TEXT, QuestionType.OPEN_RESPONSE):
+        return {"text": str(response.get("text") or "").replace("\x00", "")[:20000]}
+    cleaned = {
+        str(k): v for k, v in response.items()
+        if str(k) in valid_ids and (v is None or isinstance(v, bool))
+    }
+    if qtype in (QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI) and not any(cleaned.values()):
+        return {}  # every box is sent as true or false; none ticked is no answer
+    return cleaned
 
 
 def save_answer(
@@ -242,17 +260,10 @@ def save_answer(
     valid_ids = {str(s.id) for s in exam_question.question.statements}
     qtype = QuestionType(exam_question.question.question_type)
 
-    if qtype in (QuestionType.NUMERIC,):
-        cleaned = {"value": response.get("value")}
-    elif qtype in (QuestionType.SHORT_TEXT, QuestionType.OPEN_RESPONSE):
-        cleaned = {"text": str(response.get("text") or "")[:20000]}
-    else:
-        cleaned = {k: v for k, v in response.items() if str(k) in valid_ids}
-        if qtype in (QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI) and not any(cleaned.values()):
-            cleaned = {}  # every box is sent as true or false; none ticked is no answer
+    cleaned = clean_response(qtype, valid_ids, response)
 
     # The player also saves when a question is only left, to record the time.
-    changes = _changes(answer.response or {}, cleaned, qtype)
+    changes = changes_between(answer.response or {}, cleaned, qtype)
     if changes:
         answer.revision_count += 1
         answer.response = cleaned

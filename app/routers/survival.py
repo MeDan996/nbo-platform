@@ -8,15 +8,17 @@ from collections import defaultdict
 from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.db import utcnow
+from app.config import settings
+from app.db import get_db, utcnow
 from app.models.attempt import Attempt
 from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus
 from app.models.exam import Exam
 from app.models.security import CheatFlag
 from app.responses import redirect
-from app.services import anticheat, exam_engine, marking, paper, stats, telemetry
-from app.services.auth import require_user
+from app.services import anticheat, exam_engine, marking, paper, saving, stats, telemetry
+from app.services.auth import client_ip, read_session, require_user
 from app.services.exam_engine import ExamEngineError
 from app.templating import PageContext, get_context, templates
 
@@ -216,6 +218,34 @@ def questions(request: Request, attempt_id: int, ctx: PageContext = Depends(get_
     return Response(body, media_type="application/json", headers=headers)
 
 
+@router.post("/attempt/{attempt_id}/sync")
+def sync(
+    request: Request, attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db)
+):
+    """Everything the exam page has to say, in one request; the answer brings the clock.
+
+    It does without the usual page context, because that alone takes as long as the saving.
+    """
+    token = request.cookies.get(settings.session_cookie)
+    try:
+        saved = saving.save(
+            db, attempt_id, read_session(token) if token else None,
+            payload.get("answers"), payload.get("events"), client_ip(request),
+        )
+    except saving.NotYours as refusal:
+        # Not an HTTPException: that would send a signed-out page the login form, with status 200.
+        db.rollback()
+        return JSONResponse({"error": "refused"}, status_code=refusal.status)
+    if not saved.live:
+        marking.wake()
+        return JSONResponse({"redirect": f"/survival/attempt/{attempt_id}/result"}, status_code=409)
+    return JSONResponse({
+        "saved": saved.answers, "refused": saved.refused, "stored": saved.events,
+        "seconds_remaining": saved.seconds_remaining, "elapsed_ms": saved.elapsed_ms,
+    })
+
+
+# Pages that were opened before `sync` existed still use the next four addresses.
 @router.post("/attempt/{attempt_id}/answer")
 def autosave(
     attempt_id: int,

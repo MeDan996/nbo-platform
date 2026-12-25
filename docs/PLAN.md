@@ -59,7 +59,7 @@ Found by reading and testing the code, and more urgent than speed:
 
 1. **Done 24 Dec:** the repair for lost answers and the new measurement are in production.
 2. **Start now, in parallel:** the four decisions (#56 to #59), the rest of #75, and
-   #65 (saving), then #66. #60 to #64 are done.
+   #67 (several copies), because #66 waits for the decision #57. #60 to #65 are done.
 3. **Before round 1:** everything marked "Round 1" below, ending with the two rehearsals
    (#78). Round 1 goes ahead only if the rehearsals pass.
 4. **Between rounds 1 and 2:** the flags run quietly on round 1 and their limits are set

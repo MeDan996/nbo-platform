@@ -51,6 +51,8 @@ heavy test for an attack: tell them beforehand.
 
 - **Passed** means: everyone submitted, no answer was lost, no request failed, and 95% of
   answers were safe within 1 second of the student giving them.
+- At a high `--speed` waiting answers join into one request more often than in life, so an
+  overloaded site looks better than it is. See [saving](loadtest/2026-12-26-saving.md).
 - "From an answer to it being safe" is what matters to a student. It includes waiting behind
   the previous save and all retries.
 - If the report says that the tester itself was overloaded, the waiting times are too bad.

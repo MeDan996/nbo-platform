@@ -1,5 +1,5 @@
-"""One imitated student. Follows app/static/js/exam.js: the same requests, the same queue
-that sends one answer at a time and joins what waits, the same retries.
+"""One imitated student. Follows app/static/js/exam.js: the same requests, with
+everything that waits joined into one, and the same retries.
 
 All waiting between actions is divided by `speed`. Retries and time limits are not: they
 happen in real time, as they would.
@@ -34,6 +34,7 @@ class Student:
         self.clicked: dict[str, float] = {}  # question: when its oldest unsaved answer was given
         self.events: list[dict] = []
         self.seq = 0
+        self.saves = 0
         self.failures = 0
         self.online = True
         self.over = False
@@ -44,10 +45,10 @@ class Student:
         self.checked = False
 
     # --- Requests ----------------------------------------------------------- #
-    async def ask(self, kind: str, method: str, path: str, **kwargs) -> httpx.Response:
+    async def ask(self, kind: str, method: str, path: str, more=None, **kwargs) -> httpx.Response:
         if not self.online:
             raise Offline
-        headers = {"Cookie": "; ".join(f"{k}={v}" for k, v in self.cookies.items())}
+        headers = {"Cookie": "; ".join(f"{k}={v}" for k, v in self.cookies.items()), **(more or {})}
         began = time.perf_counter()
         try:
             response = await self.client.request(method, path, headers=headers, **kwargs)
@@ -55,6 +56,8 @@ class Student:
             self.log.request(kind, time.perf_counter() - began, type(error).__name__)
             raise
         problem = None if response.status_code < 400 else str(response.status_code)
+        if more and response.status_code == 503:
+            kind, problem = "sent away for a while", None  # as it should be when the site is full
         self.log.request(kind, time.perf_counter() - began, problem)
         for name, value in response.cookies.items():
             self.cookies[name] = value
@@ -107,8 +110,7 @@ class Student:
         self.outcome = "did not submit"
 
         helpers = [asyncio.create_task(c) for c in (
-            self.saver(), self.every(10, self.send_events), self.every(30, self.check_clock),
-            self.every(15, self.activity), self.connection())]
+            self.sender(), self.every(15, self.activity), self.connection())]
         try:
             await self.work(questions)
         finally:
@@ -153,37 +155,54 @@ class Student:
             response = (stored.get(eq) or {}).get("response") or {}
             self.lost += sum(response.get(s) is not v for s, v in given.items() if v is not None)
 
-    # --- Answers: one at a time, the newest state of each question ---------- #
+    # --- One request for everything, as send() in exam.js --------------------- #
     def queue(self, eq: str, changed: bool = True) -> None:
+        self.saves += 1
         self.pending[eq] = {
-            "exam_question_id": int(eq), "response": dict(self.answers[eq]),
+            "exam_question_id": int(eq), "response": dict(self.answers[eq]), "p": "loadtest", "n": self.saves,
             "seconds_spent": int(time.perf_counter() - self.origin), "flagged": False}
         if changed:
             self.clicked.setdefault(eq, time.perf_counter())
         self.wake.set()
 
-    async def saver(self) -> None:
-        while True:
-            await self.wake.wait()
+    async def sender(self) -> None:
+        # Not `while True`: in Python 3.11 wait_for swallows a cancellation that comes in the
+        # same moment as an answer, and the student would go on for ever.
+        while not self.over:
             if not self.pending:
+                # A sign of life about every half minute, or a new answer.
                 self.wake.clear()
-                continue
-            eq, payload = next(iter(self.pending.items()))
-            clicked = self.clicked.pop(eq, None)
+                quiet = 30 * self.rng.uniform(0.8, 1.2) / self.plan.speed
+                try:
+                    await asyncio.wait_for(self.wake.wait(), quiet)
+                except TimeoutError:
+                    pass
+                if self.over:
+                    return
+            sent = dict(list(self.pending.items())[:40])
+            clicked = {eq: self.clicked.pop(eq) for eq in sent if eq in self.clicked}
+            batch = self.events[:100]
             try:
-                response = await self.ask("save answer", "POST", f"{self.base}/answer", json=payload)
+                response = await self.ask(
+                    "save answer" if sent else "sign of life", "POST", f"{self.base}/sync",
+                    json={"answers": list(sent.values()), "events": batch},
+                    more={} if sent else {"X-NBO-Can-Wait": "1"})
                 if response.status_code >= 400:
                     raise httpx.HTTPError(str(response.status_code))
                 self.failures = 0
-                if self.pending.get(eq) is payload:
-                    del self.pending[eq]
-                if clicked is not None:
-                    self.log.waited("from an answer to it being safe", time.perf_counter() - clicked)
+                saved = set(response.json()["saved"])
+                for eq, state in sent.items():
+                    if self.pending.get(eq) is state and int(eq) in saved:
+                        del self.pending[eq]
+                self.events = self.events[len(batch):]
+                for at in clicked.values():
+                    self.log.waited("from an answer to it being safe", time.perf_counter() - at)
             except (httpx.HTTPError, Offline):
-                if clicked is not None:
-                    self.clicked[eq] = min(clicked, self.clicked.get(eq, clicked))
+                for eq, at in clicked.items():
+                    self.clicked[eq] = min(at, self.clicked.get(eq, at))
                 self.failures += 1
-                await asyncio.sleep(min(15.0, 0.4 * 2 ** min(self.failures, 5)))
+                pause = min(15.0, 0.4 * 2 ** min(self.failures, 6))
+                await asyncio.sleep(pause * self.rng.uniform(0.7, 1.3))
 
     # --- Everything else the page does by itself ----------------------------- #
     def event(self, kind: str, eq: str | None, statement: str | None = None, data=None) -> None:
@@ -196,21 +215,8 @@ class Student:
     async def every(self, seconds: float, action) -> None:
         await self.pause(self.rng.uniform(0, seconds))
         while True:
-            try:
-                await action()
-            except (httpx.HTTPError, Offline):
-                pass
+            await action()
             await self.pause(seconds)
-
-    async def send_events(self) -> None:
-        batch = self.events[:100]
-        if batch:
-            response = await self.ask("send events", "POST", f"{self.base}/events", json={"events": batch})
-            if response.status_code < 400:
-                self.events = self.events[len(batch):]
-
-    async def check_clock(self) -> None:
-        await self.ask("check clock", "GET", f"{self.base}/state")
 
     async def activity(self) -> None:
         self.event("activity", None, None, {"pointer": 40, "scroll": 5})

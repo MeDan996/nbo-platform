@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (539 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (557 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -97,6 +97,14 @@ question are not recognised as duplicates; review error messages are in English 
   a paper, not before the start and not as a locked file.** Do not bring that back.
   **Never put the right answers into `_paper_question.html` or `_paper_statement.html`**
   (`tests/test_paper.py` checks it). `reviewed` contains them: only where results are released.
+- **Saving** (`services/saving.py`, `POST /survival/attempt/<id>/sync`): one request carries
+  changed answers and events and brings back the clock. It goes at once when an answer changes,
+  otherwise about every 30 s. It runs hundreds of times a second: it reads only the rows it needs,
+  a test limits it to 5 queries, and nothing slow may be added to it. An answer is confirmed only
+  after the commit. `save_page` and `save_seq` keep a late request from undoing a newer answer.
+  A request without an answer carries `X-NBO-Can-Wait` and is turned away first when the site is
+  full (`app/gate.py`). The old addresses (`/answer`, `/events`, `/event`, `/state`) stay for pages
+  opened before; the load test checks the stored answers through `/state`.
 - Many people do the same thing in the same moment. Never look for a row and then insert it:
   use `on_conflict_do_nothing` (`anticheat._add_if_new`) or lock a row first.
 - Exams have a window, a duration, attempts, rated or not, shuffling of questions and
@@ -107,7 +115,7 @@ question are not recognised as duplicates; review error messages are in English 
   visible), `revision_count`, `flagged_for_review`, `answered_at`.
 - **Event stream** (`services/telemetry.py`, table `attempt_events`): the player numbers its
   events, times them from the start of the attempt, and sends them in batches to
-  `/survival/attempt/<id>/events` until they arrive. `(attempt_id, page_id, seq)` is unique,
+  `/survival/attempt/<id>/sync` until they arrive. `(attempt_id, page_id, seq)` is unique,
   so a repeat is harmless. `at` is when the server heard of an event, `client_ms` when it
   happened. Events that were not sent travel with the submission.
 - Kinds: page opened, closed, hidden, visible; window blur and focus; question shown and

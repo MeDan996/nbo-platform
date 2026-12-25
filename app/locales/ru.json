@@ -677,6 +677,7 @@
   "survival.saved": "Все ответы сохранены",
   "survival.saving": "Сохранение…",
   "survival.signed_in_as": "Вы вошли как {name} ({username}).",
+  "survival.signed_out": "Вы вышли из аккаунта. Войдите снова в другой вкладке и не закрывайте эту страницу: ваши ответы здесь и тогда сохранятся.",
   "survival.start": "Начать экзамен",
   "survival.submit": "Завершить экзамен",
   "survival.submit_confirm_body": "У вас {unanswered} заданий без ответа. После завершения изменить ответы нельзя.",

@@ -27,6 +27,12 @@ class Gate:
             await self.app(scope, receive, send)
             return
 
+        # The exam page marks a request that carries no answer. When all places are taken it is
+        # turned away at once, so that it does not stand in the way of answers.
+        if self.slots.locked() and (b"x-nbo-can-wait", b"1") in scope["headers"]:
+            await self._busy(scope, receive, send)
+            return
+
         # A slow phone sends its request before it takes a place, not while holding one.
         early = []
         if scope["method"] not in ("GET", "HEAD"):
@@ -45,10 +51,13 @@ class Gate:
             await asyncio.wait_for(self.slots.acquire(), self.patience)
         except TimeoutError:
             # Better an honest answer now than one nobody waits for. The exam page tries again.
-            busy = PlainTextResponse(BUSY, status_code=503, headers={"Retry-After": "5"})
-            await busy(scope, receive_again, send)
+            await self._busy(scope, receive_again, send)
             return
         try:
             await self.app(scope, receive_again, send)
         finally:
             self.slots.release()
+
+    async def _busy(self, scope, receive, send) -> None:
+        busy = PlainTextResponse(BUSY, status_code=503, headers={"Retry-After": "5"})
+        await busy(scope, receive, send)

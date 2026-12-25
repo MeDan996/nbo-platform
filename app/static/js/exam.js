@@ -49,24 +49,17 @@ window.NBO_EXAM = function (openedAt) {
     setTimeout(function () { el.remove(); }, 4000);
   }
 
-  function post(path, body) {
-    return fetch(BASE + path, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-NBO-Fingerprint": window.NBO_FINGERPRINT || ""
-      },
-      body: JSON.stringify(body),
-      credentials: "same-origin",
-      keepalive: true
-    });
-  }
-
-  /* ------------------------------------------------------------ save queue */
-  /* Keyed by question so repeated edits to one answer collapse into one write. */
-  var pending = {};
-  var inFlight = false;
+  /* ----------------------------------------------------------------- sending */
+  /* One request carries the answers and events that have not arrived yet, and brings back
+     the time left. A changed answer goes at once; without one, there is a sign of life about
+     every half minute, for each student at another moment. */
+  var pending = {};      /* newest state of each question that is not safe yet */
+  var saves = 0;         /* numbers the states, so that a late request cannot undo a newer one */
+  var busy = false;
   var failures = 0;
+  var notBefore = 0;     /* after a failure: wait until then */
+  var timer = null;
+  var SIGN_OF_LIFE = 30000;
 
   function setSaveState(state) {
     if (!saveEl) return;
@@ -74,6 +67,9 @@ window.NBO_EXAM = function (openedAt) {
     if (state === "saving") {
       saveEl.classList.add("is-saving");
       if (saveLabel) saveLabel.textContent = t("saving", "Saving…");
+    } else if (state === "signed_out") {
+      saveEl.classList.add("is-error");
+      if (saveLabel) saveLabel.textContent = t("signed_out");
     } else if (state === "error") {
       saveEl.classList.add("is-error");
       if (saveLabel) saveLabel.textContent = t("save_failed", "Retrying…");
@@ -83,62 +79,93 @@ window.NBO_EXAM = function (openedAt) {
   }
 
   function queue(examQuestionId, payload) {
-    /* Always a new object: flush() recognises an edit made while the previous
-       save was on its way by the entry no longer being the one it sent. */
+    /* Always a new object: send() recognises an edit made while the previous state was on
+       its way by the entry no longer being the one it sent. */
     pending[examQuestionId] = Object.assign({}, pending[examQuestionId], payload, {
-      exam_question_id: parseInt(examQuestionId, 10)
+      exam_question_id: parseInt(examQuestionId, 10), p: pageId, n: ++saves
     });
-    setSaveState("saving");
-    flush();
+    if (failures === 0) setSaveState("saving");
+    send();
   }
 
-  function flush() {
-    if (inFlight || submitted) return;
-    var keys = Object.keys(pending);
-    if (!keys.length) { setSaveState("saved"); return; }
+  function plan(ms) {
+    clearTimeout(timer);
+    timer = setTimeout(function () { send(); }, ms);
+  }
 
-    var key = keys[0];
-    var payload = pending[key];
-    inFlight = true;
+  /* `last` sends even if a request is on its way: the page may be about to disappear. */
+  function send(last) {
+    if (submitted || (busy && !last)) return;
+    var wait = notBefore - Date.now();
+    if (wait > 0 && !last) { plan(wait); return; }
 
-    post("/answer", payload).then(function (res) {
+    var keys = Object.keys(pending).slice(0, 40);
+    var sent = keys.map(function (key) { return pending[key]; });
+    var batch = events.slice(0, 100);
+    var body = JSON.stringify({ answers: sent, events: batch });
+    var headers = {
+      "Content-Type": "application/json",
+      "X-NBO-Fingerprint": window.NBO_FINGERPRINT || ""
+    };
+    /* A server that is full answers these another time. */
+    if (!sent.length && !last) headers["X-NBO-Can-Wait"] = "1";
+    var control = window.AbortController ? new AbortController() : null;
+    var giveUp = setTimeout(function () { if (control) control.abort(); }, 40000);
+    busy = true;
+
+    fetch(BASE + "/sync", {
+      method: "POST", headers: headers, body: body, credentials: "same-origin",
+      signal: control ? control.signal : undefined,
+      /* Lets the request outlive the page. Browsers allow it only for small ones. */
+      keepalive: new Blob([body]).size < 60000
+    }).then(function (res) {
       if (res.status === 409) {
         return res.json().then(function (data) {
-          sendEvents(true);
           submitted = true;
           window.location.href = data.redirect || BASE + "/result";
         });
       }
-      if (!res.ok) throw new Error("save failed: " + res.status);
-      return res.json().then(function (data) {
-        /* Only drop the entry if it was not edited again while in flight. */
-        if (pending[key] === payload) delete pending[key];
-        failures = 0;
-        if (data.progress) updateProgress(data.progress);
-        if (typeof data.seconds_remaining === "number") remaining = data.seconds_remaining;
-      });
-    }).catch(function () {
-      failures++;
-      setSaveState("error");
-    }).finally(function () {
-      inFlight = false;
-      if (!Object.keys(pending).length) {
-        setSaveState("saved");
-        return;
+      if (!res.ok) {
+        var problem = new Error("sync: " + res.status);
+        problem.signedOut = res.status === 401;
+        problem.pause = parseInt(res.headers.get("Retry-After"), 10) * 1000 || 0;
+        throw problem;
       }
-      /* Drain the rest of the queue immediately while things are working - a
-         participant answering quickly must not outrun the save loop. Back off
-         only once writes are actually failing, and keep retrying either way:
-         an answer is not safe until the server has it. */
-      var delay = failures === 0
-        ? 0
-        : Math.min(15000, 400 * Math.pow(2, Math.min(failures, 5)));
-      setTimeout(flush, delay);
+      return res.json().then(function (data) {
+        failures = 0;
+        notBefore = 0;
+        var settled = data.saved.concat(data.refused);
+        keys.forEach(function (key, i) {
+          /* Only if it was not edited again meanwhile. */
+          if (pending[key] === sent[i] && settled.indexOf(sent[i].exam_question_id) >= 0) delete pending[key];
+        });
+        events = events.filter(function (e) { return batch.indexOf(e) < 0; });
+        keepEvents();
+        remaining = data.seconds_remaining;
+        setClock(data.elapsed_ms);
+      });
+    }).catch(function (error) {
+      failures++;
+      /* 0.8 s, 1.6 s ... 15 s; not everybody at the same moment. */
+      var pause = Math.max(error.pause || 0, Math.min(15000, 400 * Math.pow(2, Math.min(failures, 6))));
+      notBefore = Date.now() + pause * (0.7 + Math.random() * 0.6);
+      if (error.signedOut) {
+        setSaveState("signed_out");
+        /* Now and then, not at every attempt. */
+        if (failures % 4 === 1) toast(t("signed_out"), true);
+      } else if (Object.keys(pending).length) setSaveState("error");
+    }).finally(function () {
+      clearTimeout(giveUp);
+      busy = false;
+      if (submitted) return;
+      var open = Object.keys(pending).length;
+      if (!open && failures === 0) setSaveState("saved");
+      if (open || events.length >= 100) plan(Math.max(0, notBefore - Date.now()));
+      else plan(Math.max(notBefore - Date.now(), SIGN_OF_LIFE * (0.8 + Math.random() * 0.4)));
     });
   }
 
-  setInterval(flush, 10000);
-  window.addEventListener("online", flush);
+  window.addEventListener("online", function () { notBefore = 0; failures = 0; send(); });
 
   /* ------------------------------------------------------------- answering */
   function responseFor(card) {
@@ -189,6 +216,7 @@ window.NBO_EXAM = function (openedAt) {
 
   function persist(card) {
     syncCard(card);
+    countAnswered();
     queue(card.dataset.examQuestionId, {
       response: responseFor(card),
       seconds_spent: secondsOn(card),
@@ -337,11 +365,9 @@ window.NBO_EXAM = function (openedAt) {
     if (event.key === "ArrowRight") show(current + 1);
   });
 
-  function updateProgress(progress) {
+  function countAnswered() {
     var answered = document.getElementById("count-answered");
-    var total = document.getElementById("count-total");
-    if (answered) answered.textContent = progress.answered;
-    if (total) total.textContent = progress.total;
+    if (answered) answered.textContent = cards.filter(isAnswered).length;
   }
 
   /* ----------------------------------------------------------------- clock */
@@ -378,27 +404,6 @@ window.NBO_EXAM = function (openedAt) {
   }, 1000);
   renderTimer();
 
-  /* Re-sync against the server, which owns the deadline. */
-  function sync() {
-    if (submitted) return;
-    fetch(BASE + "/state", { credentials: "same-origin" })
-      .then(function (res) { return res.ok ? res.json() : null; })
-      .then(function (data) {
-        if (!data) return;
-        remaining = data.seconds_remaining;
-        setClock(data.elapsed_ms);
-        if (data.progress) updateProgress(data.progress);
-        renderTimer();
-        if (data.status !== "in_progress") {
-          sendEvents(true);
-          submitted = true;
-          window.location.href = BASE + "/result";
-        }
-      })
-      .catch(function () { /* offline: keep ticking locally */ });
-  }
-  setInterval(sync, 30000);
-
   function autoSubmit() {
     if (submitted) return;
     toast(t("time_up", "Time is up."), true);
@@ -416,7 +421,6 @@ window.NBO_EXAM = function (openedAt) {
   var pageId = (Math.random().toString(36) + Math.random().toString(36)).replace(/0\./g, "").slice(0, 12);
   var seq = 0;
   var events = [];
-  var eventsBusy = false;
 
   /* Events a reload interrupted are still waiting in this tab. */
   try { events = JSON.parse(sessionStorage.getItem(STORE)) || []; } catch (e) { events = []; }
@@ -448,24 +452,7 @@ window.NBO_EXAM = function (openedAt) {
     keepEvents();
   }
 
-  /* `now` sends even if a batch is on its way, for when the page may disappear. */
-  function sendEvents(now) {
-    if (submitted || !events.length || (eventsBusy && !now)) return;
-    var batch = events.slice(0, 100);
-    eventsBusy = true;
-    post("/events", { events: batch }).then(function (res) {
-      /* The server will never take these; anything else is worth another try. */
-      var refused = res.status === 400 || res.status === 403 || res.status === 404 || res.status === 422;
-      if (!res.ok && !refused) throw new Error("events: " + res.status);
-      events = events.filter(function (e) { return batch.indexOf(e) < 0; });
-      keepEvents();
-      eventsBusy = false;
-      if (events.length >= 100) sendEvents();
-      return res.ok ? res.json().then(function (data) { setClock(data.elapsed_ms); }) : null;
-    }).catch(function () { eventsBusy = false; });
-  }
-  setInterval(sendEvents, 10000);
-  window.addEventListener("online", function () { emit("network_back"); sendEvents(); });
+  window.addEventListener("online", function () { emit("network_back"); });
   window.addEventListener("offline", function () { emit("network_drop"); });
 
   /* -------------------------------------------------------- away from the page */
@@ -480,10 +467,11 @@ window.NBO_EXAM = function (openedAt) {
       noteActivity();
       emit("tab_hidden");
       if (shown) persist(cards[current]);
-      sendEvents(true);
+      send(true);
     } else {
       emit("tab_visible");
-      sync();
+      notBefore = 0;
+      send();
     }
   });
 
@@ -493,7 +481,7 @@ window.NBO_EXAM = function (openedAt) {
     noteActivity();
     if (shown) persist(cards[current]);
     emit("page_close");
-    sendEvents(true);
+    send(true);
   });
   /* The browser can bring a page back as it was, also one that failed to submit. */
   window.addEventListener("pageshow", function (event) {
@@ -503,7 +491,8 @@ window.NBO_EXAM = function (openedAt) {
     counting = !document.hidden;
     if (!shown) enterQuestion();
     emit("page_open");
-    sync();
+    busy = false;
+    send();
   });
 
   /* ----------------------------------------------------------------- activity */
@@ -572,7 +561,7 @@ window.NBO_EXAM = function (openedAt) {
 
   window.addEventListener("beforeunload", function (event) {
     if (submitted) return;
-    flush();
+    send();
     if (Object.keys(pending).length) {
       event.preventDefault();
       event.returnValue = "";
@@ -642,5 +631,6 @@ window.NBO_EXAM = function (openedAt) {
     copy.onload = copy.onerror = fetchNext;
     copy.src = picture.src;
   }, 3000);
-  if (!Object.keys(pending).length) setSaveState("saved");
+  countAnswered();
+  send();
 };
