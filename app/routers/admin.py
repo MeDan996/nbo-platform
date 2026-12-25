@@ -131,6 +131,8 @@ def attempt_detail(
     if attempt is None:
         raise HTTPException(status_code=404, detail="common.not_found")
 
+    exam_engine.mark_attempt(ctx.db, attempt)
+    ctx.db.flush()
     flags = list(ctx.db.scalars(select(CheatFlag).where(CheatFlag.attempt_id == attempt.id)))
     events = list(
         ctx.db.scalars(

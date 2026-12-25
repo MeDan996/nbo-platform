@@ -41,9 +41,9 @@
           <tr>
             <td>{{ user_chip(attempt.user, 'sm') }}
               {% if attempt.status in ('in_progress', 'voided') %}<span class="badge badge-outline">{{ t('sittings.status.' ~ attempt.status) }}</span>{% endif %}</td>
-            <td class="num nowrap">{{ attempt.raw_score | points }} / {{ attempt.max_score | points }}</td>
+            <td class="num nowrap">{{ attempt.raw_score | points if attempt.graded_at else '—' }} / {{ attempt.max_score | points }}</td>
             <td class="num">{{ (m.duration / 1000) | duration if m.duration else '—' }}</td>
-            <td class="num">{{ m.active_share | pct }}</td>
+            <td class="num">{{ m.active_share | pct if m.recorded else '—' }}</td>
             <td class="num">{{ (m.away_total / 1000) | duration if m.duration else '—' }}{% if m.away_count %} <span class="text-muted">({{ m.away_count }})</span>{% endif %}</td>
             <td class="num">{{ m.returns if m.recorded else '—' }}</td>
             <td class="num">{{ risk_meter(attempt.risk_score) }}</td>

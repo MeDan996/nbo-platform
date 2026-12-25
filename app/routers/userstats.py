@@ -7,15 +7,12 @@ from sqlalchemy import select
 from app.models.analytics import RatingChange, TopicMastery
 from app.models.attempt import Attempt
 from app.models.content import Question, Topic
-from app.models.enums import AttemptStatus
 from app.models.exam import Exam
 from app.services import stats
 from app.services.auth import require_user
 from app.templating import PageContext, get_context, templates
 
 router = APIRouter(prefix="/stats", tags=["stats"])
-
-SCORED = (AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED, AttemptStatus.GRADED)
 
 
 @router.get("")
@@ -28,7 +25,7 @@ def my_stats(ctx: PageContext = Depends(get_context)):
     attempts = list(
         ctx.db.scalars(
             select(Attempt)
-            .where(Attempt.user_id == user.id, Attempt.status.in_(SCORED))
+            .where(Attempt.user_id == user.id, stats.MARKED)
             .order_by(Attempt.submitted_at.desc())
             .limit(25)
         )
@@ -73,7 +70,7 @@ def topic_detail(slug: str, ctx: PageContext = Depends(get_context)):
     rows = []
     answers = ctx.db.scalars(
         select(Attempt)
-        .where(Attempt.user_id == user.id, Attempt.status.in_(SCORED))
+        .where(Attempt.user_id == user.id, stats.MARKED)
         .order_by(Attempt.submitted_at.desc())
         .limit(50)
     )

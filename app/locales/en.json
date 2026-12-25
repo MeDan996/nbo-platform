@@ -12,6 +12,7 @@
   "admin.models_hint": "Phones of the same model look alike, so many accounts here are normal.",
   "admin.networks_hint": "A shared address does not stop anyone from taking an exam. Mark the networks of schools here, so that reviewers can recognise them. Only an address you block is refused.",
   "admin.no_flags": "Nothing to review.",
+  "admin.not_compared": "The answers were not compared between students: this exam is too large for the present method. A better one is planned (issue 84).",
   "admin.overlap_hint": "Other students of this exam with the same address: {ip}; with the same device model: {model}. Schools and mobile networks share addresses, and phones of one model look alike, so neither means much by itself.",
   "admin.publish_results": "Publish results",
   "admin.reason": "Reason",

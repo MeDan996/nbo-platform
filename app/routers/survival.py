@@ -16,7 +16,7 @@ from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus
 from app.models.exam import Exam
 from app.models.security import CheatFlag
 from app.responses import redirect
-from app.services import anticheat, exam_engine, stats, telemetry
+from app.services import anticheat, exam_engine, marking, stats, telemetry
 from app.services.auth import require_user
 from app.services.exam_engine import ExamEngineError
 from app.templating import PageContext, get_context, templates
@@ -307,7 +307,9 @@ def submit(
     if payload:
         _save_unsent(ctx, attempt, payload)
     exam_engine.submit_attempt(ctx.db, attempt, auto=False, ip=ctx.ip)
-    return redirect(ctx, f"/survival/attempt/{attempt.id}/result")
+    response = redirect(ctx, f"/survival/attempt/{attempt.id}/result")  # commits
+    marking.wake()
+    return response
 
 
 def _save_unsent(ctx: PageContext, attempt: Attempt, payload: str) -> None:
@@ -353,6 +355,7 @@ def result(attempt_id: int, ctx: PageContext = Depends(get_context)):
             ctx, "survival/result_pending.html", nav="survival", attempt=attempt, exam=exam
         )
 
+    exam_engine.mark_attempt(ctx.db, attempt)  # if the background has not come to it yet
     answers = exam_engine.ordered_answers(ctx.db, attempt)
     review = []
     for index, answer in enumerate(answers, start=1):

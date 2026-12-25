@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (500 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (514 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -79,6 +79,11 @@ question are not recognised as duplicates; review error messages are in English 
 
 - The server owns the deadline, the question order and the marking. Answers save
   automatically, are retried, and survive a lost connection.
+- **Submitting only closes the sitting.** `services/marking.py` marks it in the background and
+  raises flags; an empty `Attempt.graded_at` on a finished sitting means "still to be marked".
+  Practice is marked at once, and a page that needs the marks earlier calls
+  `exam_engine.mark_attempt`. Figures must use `stats.MARKED`, or a waiting sitting counts as 0.
+  Never add work to `submit_attempt`.
 - Exams have a window, a duration, attempts, rated or not, shuffling of questions and
   statements, allowed grades and schools, and enrolment.
 - IBO partial-credit curve for true/false blocks (`services/scoring.py`).
@@ -185,8 +190,8 @@ easiest way to use an LLM. Timing and photographs only make it harder and leave 
 | # | Weak point |
 | --- | --- |
 | A1 | Thresholds are guesses; none was set on real data |
-| A2 | Answer similarity counts shared wrong answers. In true/false questions two students who are both wrong **always** give the same answer, so hard exams produce coincidences. In a simulation of 200 statements and 300 students working independently, it flagged about 70 pairs, or about 4,900 on a harder paper. It needs an index that allows for difficulty |
-| A3 | Similarity is computed at submission, only against those who submitted earlier. It should run once, after the exam closes |
+| A2 | Answer similarity counts shared wrong answers. In true/false questions two students who are both wrong **always** give the same answer, so hard exams produce coincidences. In a simulation of 200 statements and 300 students working independently, it flagged about 70 pairs, or about 4,900 on a harder paper. It needs an index that allows for difficulty (#84) |
+| A3 | Similarity runs once, when an organiser closes the exam, and only for up to 300 sittings (`anticheat.MOST_COMPARED`) until #84 |
 | A4 | Adding severities counts related signals twice (leaving the page and time away are one behaviour) |
 | A5 | One admin decides alone. No committee, no second opinion, no appeal |
 | A6 | The pace rule uses the total time on a question since M1 was fixed; its limit of 4 s was never checked |

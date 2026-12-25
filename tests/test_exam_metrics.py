@@ -35,7 +35,7 @@ def sat(db, exam, user, script, minutes=10, ago=60):
             statement_id=entry["statements"][s] if entry and s is not None else None,
         ))
     attempt.status = AttemptStatus.SUBMITTED
-    attempt.submitted_at = attempt.started_at + timedelta(minutes=minutes)
+    attempt.submitted_at = attempt.graded_at = attempt.started_at + timedelta(minutes=minutes)
     db.commit()
     db.refresh(attempt)
     return attempt
@@ -191,6 +191,18 @@ def test_an_admin_finds_any_student_and_a_random_one(client, db, exam):
     page = client.get(f"/admin/attempt/{first.id}/timeline?lang=en")
     assert page.status_code == 200
     assert "2B" in page.text and "Away from 0:50" in page.text and "Path through the exam" in page.text
+
+
+def test_the_list_works_whatever_is_known_about_a_sitting(client, db, exam):
+    sat(db, exam, make_user(db, "old"), [])  # finished, without a detailed record
+    exam_metrics.compute_pending(db)
+    sat(db, exam, make_user(db, "new"), HAND, ago=1)  # not measured yet
+    exam_engine.start_attempt(db, make_user(db, "live"), exam, ip="", fingerprint=None)
+    db.commit()
+    sign_in(client, make_user(db, "boss", role=Role.ADMIN))
+    page = client.get(f"/admin/exams/{exam.id}/sittings")
+    assert page.status_code == 200
+    assert all(name in page.text for name in ("Old", "New", "Live"))
 
 
 def test_the_page_works_without_a_record_and_during_the_exam(client, db, exam):

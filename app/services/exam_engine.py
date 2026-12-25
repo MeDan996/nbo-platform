@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.db import utcnow
 from app.models.analytics import RatingChange
-from app.models.attempt import Attempt, AttemptAnswer
+from app.models.attempt import Attempt, AttemptAnswer, AttemptEvent
 from app.models.content import Question, Statement
 from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus, QuestionType
 from app.models.exam import Exam, ExamQuestion
@@ -310,25 +310,56 @@ def grade_attempt(db: Session, attempt: Attempt) -> Attempt:
 
 
 def submit_attempt(db: Session, attempt: Attempt, auto: bool = False, ip: str = "") -> Attempt:
+    """Close a sitting. This does the same small amount of work for the first and the last
+    of 20,000 students; marking follows in the background (services/marking.py)."""
+    if attempt.status is not AttemptStatus.IN_PROGRESS:
+        return attempt
+    # Pressing Submit twice, or submitting as the time runs out, must close it only once.
+    db.flush()
+    db.refresh(attempt, ["status"], with_for_update=True)
     if attempt.status is not AttemptStatus.IN_PROGRESS:
         return attempt
 
     attempt.status = AttemptStatus.EXPIRED if auto else AttemptStatus.SUBMITTED
     attempt.submitted_at = utcnow()
-    grade_attempt(db, attempt)
+    ip = ip or (attempt.ip_address or "")
+    db.add(
+        AttemptEvent(
+            attempt_id=attempt.id, kind=EventKind.SUBMIT, at=attempt.submitted_at,
+            payload={"auto": auto}, ip_address=ip,
+        )
+    )
+    anticheat.check_network(db, attempt, ip)
     db.flush()
 
-    anticheat.handle_event(
-        db, attempt, EventKind.SUBMIT, {"auto": auto}, ip or (attempt.ip_address or "")
-    )
-    anticheat.analyse_attempt(db, attempt)
-    stats.update_mastery_from_attempt(db, attempt)
-
-    # Practice results are immediate; a rated sitting waits for the window to
-    # close so nobody can infer answers from a friend's early score.
+    # Practice shows its result at once. It belongs to one student, so it stays small.
     if attempt.exam.mode is ExamMode.PRACTICE:
+        mark_attempt(db, attempt)
         stats.rank_attempts(db, attempt.exam)
     return attempt
+
+
+def mark_attempt(db: Session, attempt: Attempt) -> bool:
+    """Everything that follows from a finished sitting alone: marks, flags, topic figures.
+
+    Does nothing if it has been done, so that it is safe to call from the worker and from a
+    page at the same moment. The caller commits. Comparing students with each other is not
+    done here: it would take longer with every student.
+    """
+    if attempt.status is AttemptStatus.IN_PROGRESS or attempt.graded_at is not None:
+        return False
+    db.flush()
+    db.refresh(attempt, ["graded_at"], with_for_update=True)
+    if attempt.graded_at is not None:
+        return False
+    grade_attempt(db, attempt)
+    db.flush()
+    anticheat.apply_rules(db, attempt, [(EventKind.SUBMIT, {})], "")
+    anticheat.analyse_attempt(db, attempt)
+    if attempt.status is not AttemptStatus.VOIDED:
+        stats.update_mastery_from_attempt(db, attempt)
+    db.flush()
+    return True
 
 
 def void_attempt(db: Session, attempt: Attempt, reason: str, actor: User | None = None) -> Attempt:
@@ -349,6 +380,8 @@ class FinalisationReport:
     rated: bool = False
     rating_changes: int = 0
     flagged_attempts: int = 0
+    # False if there were too many sittings to compare their answers.
+    compared: bool = True
 
 
 def finalise_exam(db: Session, exam: Exam, apply_ratings: bool = True) -> FinalisationReport:
@@ -366,7 +399,10 @@ def finalise_exam(db: Session, exam: Exam, apply_ratings: bool = True) -> Finali
         )
     ):
         submit_attempt(db, stale, auto=True)
-    db.flush()
+    from app.services import marking  # it uses this module
+
+    marking.mark_exam(db, exam)
+    report.compared = anticheat.compare_sittings(db, exam)
 
     ranked = stats.rank_attempts(db, exam)
     report.participants = len(ranked)

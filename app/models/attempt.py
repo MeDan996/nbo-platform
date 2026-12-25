@@ -8,11 +8,13 @@ from sqlalchemy import (
     Boolean,
     Float,
     ForeignKey,
+    Index,
     Integer,
     JSON,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -26,6 +28,14 @@ if TYPE_CHECKING:
 
 class Attempt(Base):
     __tablename__ = "attempts"
+    # Finds the sittings that wait to be marked without reading the others.
+    __table_args__ = (
+        Index(
+            "ix_attempts_to_mark", "submitted_at",
+            postgresql_where=text("graded_at IS NULL AND submitted_at IS NOT NULL"),
+            sqlite_where=text("graded_at IS NULL AND submitted_at IS NOT NULL"),
+        ),
+    )
 
     exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -38,6 +48,7 @@ class Attempt(Base):
     # Wall-clock deadline: min(start + duration, exam close). Authoritative.
     expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     submitted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # Empty on a finished sitting: it still has to be marked, see services/marking.py.
     graded_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
     # Frozen presentation order so a refresh never reshuffles the paper.

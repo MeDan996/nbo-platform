@@ -12,7 +12,8 @@
                    '#d92916' if report.flagged_attempts else none) }}
       {{ stat_tile(t('common.yes') if report.rated else t('common.no'), t('survival.rated')) }}
     </div>
-    <div class="row">
+    {% if not report.compared %}<div class="flash flash-info">{{ t('admin.not_compared') }}</div>{% endif %}
+    <div class="row row-wrap">
       <a class="btn btn-primary" href="/survival/{{ exam.slug }}/standings">{{ t('nav.leaderboard') }}</a>
       <a class="btn btn-outline" href="/admin/exams/{{ exam.id }}/analysis">analysis</a>
       <form method="post" action="/admin/exams/{{ exam.id }}/release-results" class="inline-form">

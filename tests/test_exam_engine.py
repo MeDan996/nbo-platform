@@ -84,6 +84,7 @@ def test_saving_after_submission_is_refused(db):
     user = make_user(db)
     attempt = exam_engine.start_attempt(db, user, exam, ip="91.213.10.1", fingerprint="fp")
     exam_engine.submit_attempt(db, attempt)
+    exam_engine.mark_attempt(db, attempt)
 
     with pytest.raises(ExamEngineError):
         exam_engine.save_answer(
@@ -135,6 +136,8 @@ def test_full_marks_end_to_end(db):
         )
 
     exam_engine.submit_attempt(db, attempt)
+
+    exam_engine.mark_attempt(db, attempt)
     assert attempt.raw_score == pytest.approx(4.0)
     assert attempt.percent == pytest.approx(100.0)
     assert all(a.is_fully_correct for a in attempt.answers)
@@ -152,6 +155,7 @@ def test_three_of_four_earns_the_curve_value(db):
 
     exam_engine.save_answer(db, attempt, answer.exam_question_id, response)
     exam_engine.submit_attempt(db, attempt)
+    exam_engine.mark_attempt(db, attempt)
     assert attempt.raw_score == pytest.approx(0.6)
 
 
@@ -172,6 +176,7 @@ def test_submission_updates_topic_mastery(db):
             {str(s.id): s.is_true for s in statements},
         )
     exam_engine.submit_attempt(db, attempt)
+    exam_engine.mark_attempt(db, attempt)
 
     row = (
         db.query(TopicMastery)
@@ -188,10 +193,13 @@ def test_submitting_twice_does_not_double_count(db):
     user = make_user(db)
     attempt = exam_engine.start_attempt(db, user, exam, ip="91.213.10.1", fingerprint="fp")
     exam_engine.submit_attempt(db, attempt)
+    exam_engine.mark_attempt(db, attempt)
     score = attempt.raw_score
     submitted_at = attempt.submitted_at
 
     exam_engine.submit_attempt(db, attempt)
+
+    exam_engine.mark_attempt(db, attempt)
     assert attempt.raw_score == score
     assert attempt.submitted_at == submitted_at
 
@@ -211,6 +219,7 @@ def _sit(db, exam, user, correct_fraction: float):
         }
         exam_engine.save_answer(db, attempt, answer.exam_question_id, response)
     exam_engine.submit_attempt(db, attempt)
+    exam_engine.mark_attempt(db, attempt)
     return attempt
 
 

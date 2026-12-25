@@ -27,7 +27,7 @@ from app.services.auth import hash_password, issue_session
 
 # Tests run the import work themselves, step by step, on their own database.
 settings.import_workers = 0
-settings.metrics_workers = 0
+settings.metrics_workers = settings.marking_workers = 0
 
 
 @pytest.fixture()

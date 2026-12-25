@@ -345,6 +345,7 @@ def compute_pending(db: Session, limit: int = 100) -> int:
             .where(
                 Attempt.status.in_(FINISHED),
                 Attempt.submitted_at < utcnow() - GRACE,
+                Attempt.graded_at.is_not(None),  # the marks are part of the measures
                 Exam.mode != ExamMode.PRACTICE,
                 or_(AttemptMetrics.id.is_(None), AttemptMetrics.version < VERSION),
             )
