@@ -50,7 +50,10 @@ def _add_if_new(db: Session, model, **values) -> bool:
     """
     dialect = postgresql if db.get_bind().dialect.name == "postgresql" else sqlite
     db.flush()
-    return bool(db.execute(dialect.insert(model).values(**values).on_conflict_do_nothing()).rowcount)
+    # Not `rowcount`: on Postgres it does not say whether the row was new.
+    return db.execute(
+        dialect.insert(model).values(**values).on_conflict_do_nothing().returning(model.id)
+    ).first() is not None
 
 
 def _seen(db: Session, model, key: str, value: str, now: datetime, **counts) -> object:
