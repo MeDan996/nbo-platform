@@ -65,7 +65,7 @@ issue, test and migration figures are out of date.
   since 25 Dec.
 - Background marking (issue 62) is on `dev` since 25 Dec, with a repair of the "Students" list,
   which failed for exams with sittings from before 24 Dec or not measured yet.
-- 514 tests pass, 2 are skipped. One migration head: `a4c5d6e7f8b9`.
+- 512 tests pass, 2 are skipped. One migration head: `a4c5d6e7f8b9`.
 
 **Working on the next issues**
 
