@@ -9,6 +9,7 @@
     {% if not job.finished_at %}
     <div class="flash flash-info" role="status" style="margin-top:14px">
       <b>{{ t('closing.working') }}</b>
+      {% if job.step == 'comparing' %}<div>{{ t('closing.results_ready') }}</div>{% endif %}
       {% if job.step %}<div>{{ t('closing.step.' ~ job.step) }}</div>{% endif %}
       <div class="text-small">{{ t('closing.may_leave') }}</div>
     </div>
@@ -23,7 +24,16 @@
       {{ stat_tile(t('common.yes') if report.rated else t('common.no'), t('survival.rated')) }}
     </div>
     {% if report.unmarked %}<div class="flash flash-warn">{{ t('closing.unmarked', count=report.unmarked) }}</div>{% endif %}
-    {% if not report.compared %}<div class="flash flash-info">{{ t('admin.not_compared') }}</div>{% endif %}
+    {% set c = report.comparison or {} %}
+    {% if c.state == 'done' %}
+    <div class="flash {{ 'flash-warn' if c.found else 'flash-info' }}">
+      {{ t('compared.done', sittings=c.sittings, found=c.found) }}
+      {% if c.found > c.flagged %}<div>{{ t('compared.capped', flagged=c.flagged) }}</div>{% endif %}
+      {% if c.flagged %}<div><a href="/admin/integrity?exam_id={{ exam.id }}">{{ t('admin.integrity') }}</a></div>{% endif %}
+    </div>
+    {% elif c.state in ('few', 'off', 'failed') %}
+    <div class="flash {{ 'flash-warn' if c.state == 'failed' else 'flash-info' }}">{{ t('compared.' ~ c.state) }}</div>
+    {% else %}<div class="flash flash-info">{{ t('admin.not_compared') }}</div>{% endif %}
     <div class="row row-wrap">
       <a class="btn btn-primary" href="/survival/{{ exam.slug }}/standings">{{ t('nav.leaderboard') }}</a>
       <a class="btn btn-outline" href="/admin/exams/{{ exam.id }}/analysis">analysis</a>

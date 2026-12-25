@@ -74,7 +74,9 @@ def run(db: Session, job: ExamClosing) -> None:
 
     try:
         report = exam_engine.finalise_exam(
-            db, db.get(Exam, job.exam_id), apply_ratings=job.apply_ratings, step=step
+            db, db.get(Exam, job.exam_id), apply_ratings=job.apply_ratings, step=step,
+            # If the process died every time, it may have been this step that needs the most memory.
+            compare=job.tries <= MAX_TRIES,
         )
         job.report = vars(report)
         job.finished_at, job.error = utcnow(), None

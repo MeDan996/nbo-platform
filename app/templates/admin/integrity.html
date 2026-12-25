@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import severity_badge, risk_meter, empty_state %}
+{% from "_macros.html" import severity_badge, risk_meter, empty_state, flag_details %}
 {% block title %}{{ t('admin.integrity') }}{% endblock %}
 {% block content %}
 <div class="wrap page">
@@ -30,9 +30,7 @@
           <tr>
             <td>{{ severity_badge(flag.severity, t) }}</td>
             <td><b>{{ t('rule.' ~ flag.rule) }}</b>
-              <div class="text-small text-muted mono">
-                {% for key, value in (flag.details or {}).items() %}{{ key }}={{ value }} {% endfor %}
-              </div></td>
+              {{ flag_details(flag, t) }}</td>
             <td class="text-small">{{ flag.user.username if flag.user else '—' }}</td>
             <td class="text-small">
               {% if flag.related_user %}<a href="/u/{{ flag.related_user.username }}">{{ flag.related_user.username }}</a>

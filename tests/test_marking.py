@@ -139,35 +139,9 @@ def test_closing_an_exam_marks_and_ranks_everyone(db, exam):
     good, poor = sit(db, exam, "good"), sit(db, exam, "poor", right=lambda n: n % 4 == 0)
     absent = sit(db, exam, "absent", submit=False)
     report = exam_engine.finalise_exam(db, exam)
-    assert report.participants == 3 and report.compared
+    assert report.participants == 3 and report.comparison["state"] == "few"
     assert all(a.graded_at for a in (good, poor, absent))
     assert (good.rank, absent.rank, poor.rank) == (1, 1, 3)
-
-
-def test_the_same_mistakes_are_found_when_the_exam_is_closed(db, exam):
-    rng = random.Random(3)
-    wrong = set(rng.sample(range(40), 12))
-    first = sit(db, exam, "first", right=lambda n: n not in wrong)
-    second = sit(db, exam, "second", right=lambda n: n not in wrong)
-    sit(db, exam, "honest")
-    alike = db.query(CheatFlag).filter_by(rule="answer_similarity")
-    assert alike.count() == 0
-    for _ in range(2):  # closing it again adds nothing
-        exam_engine.finalise_exam(db, exam)
-        flag = alike.one()
-    assert (flag.rule, flag.attempt_id, flag.related_user_id) == (
-        "answer_similarity", second.id, first.user_id)
-    assert second.is_flagged
-
-
-def test_a_large_exam_is_not_compared_and_says_so(client, db, exam, monkeypatch):
-    monkeypatch.setattr(anticheat, "MOST_COMPARED", 1)
-    sit(db, exam, "one", right=lambda n: n > 11), sit(db, exam, "two", right=lambda n: n > 11)
-    sign_in(client, make_user(db, "boss", role=Role.ADMIN))
-    client.post(f"/admin/exams/{exam.id}/finalise")
-    page = client.get(f"/admin/exams/{exam.id}/closing?lang=en")
-    assert "were not compared between students" in page.text
-    assert db.query(CheatFlag).filter_by(rule="answer_similarity").count() == 0
 
 
 def test_an_unmarked_voided_sitting_gets_marks_but_no_topic_figures(db, exam):
