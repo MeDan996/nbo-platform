@@ -1,4 +1,4 @@
-"""issue 84 is done: students with the same answers are found fairly
+"""issue 84 is built: students with the same answers are found more fairly
 
 Flags of the old rule (`answer_similarity`) stay as they are. The site says that the old check
 is not to be relied on, and they add to the risk of a sitting only if a person confirmed them.
