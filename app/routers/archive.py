@@ -15,7 +15,7 @@ from app.models.enums import Role
 from app.models.security import AuditLog
 from app.responses import redirect
 from app.routers.creative import _staff
-from app.services import markup
+from app.services import markup, reserved
 from app.services.auth import require_reviewer
 from app.services.archive_templates import build_draft, rich_to_markdown, source_label, table_to_markdown
 from app.templating import PageContext, get_context, templates
@@ -37,7 +37,7 @@ def archive_list(
     review: str = "",
     page: int = 1,
 ):
-    _staff(ctx)
+    user = _staff(ctx)
     db = ctx.db
     stmt = select(IboQuestion).join(IboExam)
     exams = list(db.scalars(
@@ -87,7 +87,7 @@ def archive_list(
     ))
     used = dict(db.execute(
         select(Question.archive_question_id, func.count(Question.id))
-        .where(Question.archive_question_id.in_([r.id for r in rows]))
+        .where(Question.archive_question_id.in_([r.id for r in rows]), reserved.visible_to(user))
         .group_by(Question.archive_question_id)
     ).all()) if rows else {}
 
@@ -203,7 +203,8 @@ def archive_detail(qid: int, ctx: PageContext = Depends(get_context)):
         if e.explanation_id is not None:
             expl_elements.setdefault(e.explanation_id, []).append(e)
 
-    drafts_stmt = select(Question).where(Question.archive_question_id == question.id)
+    drafts_stmt = select(Question).where(
+        Question.archive_question_id == question.id, reserved.visible_to(user))
     if not user.can(Role.REVIEWER):
         drafts_stmt = drafts_stmt.where(Question.author_id == user.id)
     drafts = list(ctx.db.scalars(drafts_stmt.order_by(Question.created_at.desc())))

@@ -17,7 +17,7 @@ from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus
 from app.models.exam import Exam
 from app.models.security import CheatFlag
 from app.responses import redirect
-from app.services import anticheat, exam_engine, marking, paper, saving, stats, telemetry
+from app.services import anticheat, exam_engine, marking, paper, reserved, saving, stats, telemetry
 from app.services.auth import client_ip, read_session, require_user
 from app.services.exam_engine import ExamEngineError
 from app.templating import PageContext, get_context, templates
@@ -48,6 +48,12 @@ def _own_attempt(ctx: PageContext, attempt: Attempt) -> None:
     """An admin may open someone's sitting, but must not add to its record."""
     if ctx.user is None or ctx.user.id != attempt.user_id:
         raise HTTPException(status_code=403, detail="common.forbidden")
+
+
+def _note_reading(ctx: PageContext, attempt: Attempt) -> None:
+    """An admin reads the questions in somebody else's sitting."""
+    if attempt.user_id != ctx.user.id and reserved.holds(attempt.exam):
+        reserved.note(ctx.db, ctx.user, "exam", attempt.exam_id, ctx.ip)
 
 
 # --------------------------------------------------------------------------- #
@@ -209,6 +215,7 @@ def questions(request: Request, attempt_id: int, ctx: PageContext = Depends(get_
     attempt = _get_attempt(ctx, attempt_id)
     if attempt.status is not AttemptStatus.IN_PROGRESS:
         raise HTTPException(status_code=409, detail="attempt_not_live")
+    _note_reading(ctx, attempt)
     body = paper.questions(ctx.db, attempt.exam, ctx.locale)
     headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
     if "gzip" in request.headers.get("accept-encoding", ""):
@@ -391,12 +398,14 @@ def result(attempt_id: int, ctx: PageContext = Depends(get_context)):
     if attempt.status is AttemptStatus.IN_PROGRESS:
         return redirect(ctx, f"/survival/attempt/{attempt.id}")
 
-    released = exam.results_released() or (ctx.user and ctx.user.is_staff)
+    # Before the students see the answers, only the people who work on the exam do.
+    released = exam.results_released() or reserved.works_on(ctx.db, ctx.user, exam)
     if not released:
         return templates.page(
             ctx, "survival/result_pending.html", nav="survival", attempt=attempt, exam=exam
         )
 
+    _note_reading(ctx, attempt)
     exam_engine.mark_attempt(ctx.db, attempt)  # if the background has not come to it yet
     questions = paper.reviewed(ctx.db, exam, ctx.locale)
     review = []

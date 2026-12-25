@@ -70,6 +70,22 @@
 {% endmacro %}
 
 
+{% macro reserved_badge(t) %}
+<span class="badge badge-gold">{{ t('reserved.badge') }}</span>
+{% endmacro %}
+
+
+{# What students may know of a question already: `known` is a reserved.Known. #}
+{% macro known_before(known, t) %}
+<ul class="text-small" style="margin:6px 0 0;padding-left:18px;color:#8a5a00">
+  {% if known.practised %}<li>{{ t('reserved.known_practice', count=known.practised) }}</li>{% endif %}
+  {% if known.exams %}<li>{{ t('reserved.known_exams', titles=known.exams | join(', ')) }}</li>{% endif %}
+  {% if known.archive %}<li>{{ t('reserved.known_archive') }}</li>{% endif %}
+  {% if known.copies %}<li>{{ t('reserved.known_copies', numbers='#' ~ known.copies | join(', #')) }}</li>{% endif %}
+</ul>
+{% endmacro %}
+
+
 {% macro severity_badge(severity, t) %}
 {% set cls = {'info':'badge-outline','low':'badge-blue','medium':'badge-gold',
               'high':'badge-red','critical':'badge-red'} %}

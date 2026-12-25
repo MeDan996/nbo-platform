@@ -9,7 +9,8 @@ from app.db import utcnow
 from app.models.attempt import AttemptAnswer
 from app.models.enums import ExamMode, ExamStatus, QuestionStatus, Role
 from app.models.security import AuditLog
-from app.services.practice_pool import on_coming_exams, set_open
+from app.services.practice_pool import set_open
+from app.services.reserved import held
 from tests.conftest import make_exam, make_question, make_topic, make_user, sign_in
 
 
@@ -68,7 +69,7 @@ def test_many_questions_at_once(client, db, topic, reviewer):
     good = [make_question(db, topic=topic) for _ in range(3)]
     draft, planned = make_question(db, topic=topic), make_question(db, topic=topic)
     draft.status = QuestionStatus.DRAFT
-    make_exam(db, [planned])
+    make_exam(db, [planned], owner_id=reviewer.id)
     ids = [str(q.id) for q in (*good, draft, planned)]
 
     response = client.post("/creative/practice-pool", follow_redirects=False, data={
@@ -105,7 +106,7 @@ def test_one_question_from_its_own_page(client, db, topic, reviewer):
     assert question.open_for_practice
     assert 'value="close"' in client.get(url).text
 
-    make_exam(db, [question])
+    make_exam(db, [question], owner_id=reviewer.id)
     client.post(f"{url}/practice", data={"action": "close"})
     assert "Not opened." in client.post(f"{url}/practice?lang=en", data={"action": "open"}).text \
         or "practice=refused" in client.post(
@@ -127,12 +128,12 @@ def test_an_author_cannot_open_even_their_own_question(client, db, topic):
     assert not question.open_for_practice
 
 
-def test_only_an_exam_that_is_not_over_holds_a_question(db, topic):
+def test_an_exam_holds_its_questions_until_they_are_released(db, topic):
     qs = [make_question(db, topic=topic) for _ in range(5)]
     make_exam(db, [qs[0]], slug="coming", status=ExamStatus.SCHEDULED)
     make_exam(db, [qs[1]], slug="draft", status=ExamStatus.DRAFT, closes_at=None)
-    make_exam(db, [qs[2]], slug="closed", status=ExamStatus.CLOSED)
-    make_exam(db, [qs[3]], slug="past", closes_at=utcnow() - timedelta(minutes=1))
+    make_exam(db, [qs[2]], slug="past", closes_at=utcnow() - timedelta(minutes=1))
+    make_exam(db, [qs[3]], slug="released", status=ExamStatus.CLOSED, questions_released_at=utcnow())
     make_exam(db, [qs[4]], slug="set", mode=ExamMode.PRACTICE)
-    assert on_coming_exams(db, [q.id for q in qs]) == {qs[0].id, qs[1].id}
-    assert set_open(db, qs, True, make_user(db), "") == 3
+    assert held(db, [q.id for q in qs]) == {q.id for q in qs[:3]}
+    assert set_open(db, qs, True, make_user(db), "") == 2

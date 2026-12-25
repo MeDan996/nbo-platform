@@ -190,5 +190,8 @@ class AuditLog(Base):
     entity_id: Mapped[int | None] = mapped_column(Integer, index=True)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     ip_address: Mapped[str | None] = mapped_column(String(64))
+    # For things worth one line however often they happen: a second row with the same key is
+    # not stored.
+    once_key: Mapped[str | None] = mapped_column(String(80), unique=True)
 
     actor: Mapped["User | None"] = relationship()

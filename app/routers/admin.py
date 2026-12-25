@@ -20,7 +20,7 @@ from app.models.security import (
 )
 from app.models.user import School, User
 from app.responses import redirect
-from app.services import closing, exam_engine, stats
+from app.services import closing, exam_engine, reserved, stats
 from app.services.anticheat import departures, event_ms, recompute_risk, seconds_away
 from app.services.auth import is_private_ip, require_admin
 from app.templating import PageContext, get_context, templates
@@ -545,6 +545,41 @@ def release_results(
     return redirect(ctx, f"/survival/{exam.slug}/standings")
 
 
+@router.get("/exams/{exam_id}/reserved")
+def reserved_questions(
+    exam_id: int,
+    ctx: PageContext = Depends(get_context),
+    admin: User = Depends(require_admin),
+):
+    """Whether the questions of an exam are reserved, for whom, and who has opened them."""
+    exam = ctx.db.get(Exam, exam_id)
+    if exam is None:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    return templates.page(
+        ctx, "admin/reserved.html", nav="admin", exam=exam, holds=reserved.holds(exam),
+        over=reserved.is_over(ctx.db, exam), openings=reserved.openings(ctx.db, exam),
+        most=reserved.MOST_SHOWN,
+        numbers={eq.question_id: n for n, eq in enumerate(exam.questions, start=1)},
+    )
+
+
+@router.post("/exams/{exam_id}/release-questions")
+def release_questions(
+    exam_id: int,
+    ctx: PageContext = Depends(get_context),
+    admin: User = Depends(require_admin),
+):
+    """Give all questions of an exam that is over back to the question bank."""
+    exam = ctx.db.get(Exam, exam_id)
+    if exam is None:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    if reserved.holds(exam):
+        if not reserved.is_over(ctx.db, exam):
+            raise HTTPException(status_code=409, detail="reserved.not_over")
+        reserved.release(ctx.db, exam, admin, ctx.ip)
+    return redirect(ctx, f"/admin/exams/{exam.id}/reserved")
+
+
 @router.get("/exams/{exam_id}/analysis")
 def item_analysis(
     exam_id: int,
@@ -556,6 +591,8 @@ def item_analysis(
     if exam is None:
         raise HTTPException(status_code=404, detail="common.not_found")
     exam_stats = stats.stored_statistics(ctx.db, exam)
+    if reserved.holds(exam):
+        reserved.note(ctx.db, admin, "exam", exam.id, ctx.ip)
 
     rows = []
     for exam_question in sorted(exam.questions, key=lambda eq: eq.order):

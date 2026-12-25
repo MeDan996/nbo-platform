@@ -40,8 +40,9 @@ from app.models.imports import ImportJob
 from app.models.exam import Exam, ExamQuestion, ExamSection
 from app.models.media import MediaFile
 from app.models.security import AuditLog
+from app.models.user import User
 from app.responses import redirect
-from app.services import figure_edit, llm, paper, practice_pool, translation
+from app.services import figure_edit, llm, paper, practice_pool, reserved, translation
 from app.services.auth import require_author, require_reviewer
 from app.services.scoring import default_curve, expected_guessing_score, resolve_curve
 from app.services.slugs import unique_exam_slug
@@ -86,6 +87,16 @@ def _owned_question(ctx: PageContext, question_id: int) -> Question:
     user = _staff(ctx)
     if question.author_id != user.id and not user.can(Role.REVIEWER):
         raise HTTPException(status_code=403, detail="common.forbidden")
+    reserved.open_question(ctx.db, user, question, ctx.ip)
+    return question
+
+
+def _any_question(ctx: PageContext, question_id: int) -> Question:
+    """A question that every author may see, unless it is reserved for an exam."""
+    question = ctx.db.get(Question, question_id)
+    if question is None:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    reserved.open_question(ctx.db, _staff(ctx), question, ctx.ip)
     return question
 
 
@@ -120,7 +131,7 @@ def creative_home(ctx: PageContext = Depends(get_context)):
         pending_review = int(
             db.scalar(
                 select(func.count(Question.id)).where(
-                    Question.status == QuestionStatus.IN_REVIEW
+                    Question.status == QuestionStatus.IN_REVIEW, reserved.visible_to(user)
                 )
             )
             or 0
@@ -128,7 +139,7 @@ def creative_home(ctx: PageContext = Depends(get_context)):
     my_exams = list(
         db.scalars(
             select(Exam)
-            .where(Exam.owner_id == user.id, Exam.mode != ExamMode.PRACTICE)
+            .where(reserved.named_on(user), Exam.mode != ExamMode.PRACTICE)
             .order_by(Exam.updated_at.desc())
             .limit(6)
         )
@@ -146,7 +157,9 @@ def creative_home(ctx: PageContext = Depends(get_context)):
         archive_count=int(db.scalar(select(func.count(IboQuestion.id))) or 0),
         template_count=int(
             db.scalar(
-                select(func.count(Question.id)).where(Question.is_official_ibo.is_(True))
+                select(func.count(Question.id)).where(
+                    Question.is_official_ibo.is_(True), reserved.visible_to(user)
+                )
             )
             or 0
         ),
@@ -165,7 +178,7 @@ def question_bank(
 ):
     user = _staff(ctx)
     db = ctx.db
-    stmt = select(Question)
+    stmt = select(Question).where(reserved.visible_to(user))
 
     if mine:
         stmt = stmt.where(Question.author_id == user.id)
@@ -205,6 +218,7 @@ def question_bank(
         "creative/bank.html",
         nav="creative",
         questions=questions,
+        held=reserved.held(db, [q.id for q in questions]),
         topics=topics,
         filters={"q": q, "topic": topic, "status": status, "mine": mine,
                  "templates_only": templates_only, "practice": practice},
@@ -224,7 +238,9 @@ def change_practice(
     """Open or close the ticked questions for practice, then return to the same list."""
     if action not in ("open", "close"):
         raise HTTPException(status_code=400, detail="bad_request")
-    rows = list(ctx.db.scalars(select(Question).where(Question.id.in_(question[:500]))))
+    rows = list(ctx.db.scalars(
+        select(Question).where(Question.id.in_(question[:500]), reserved.visible_to(user))
+    ))
     done = practice_pool.set_open(ctx.db, rows, action == "open", user, ctx.ip)
     keep = [(k, v) for k, v in parse_qsl(back) if k in
             ("q", "topic", "status", "mine", "templates_only", "practice")]
@@ -239,9 +255,7 @@ def change_practice_of_one(
     user=Depends(require_reviewer),
     action: str = Form(...),
 ):
-    question = ctx.db.get(Question, question_id)
-    if question is None:
-        raise HTTPException(status_code=404, detail="common.not_found")
+    question = _any_question(ctx, question_id)
     if action not in ("open", "close"):
         raise HTTPException(status_code=400, detail="bad_request")
     done = practice_pool.set_open(ctx.db, [question], action == "open", user, ctx.ip)
@@ -297,9 +311,10 @@ def clone_question(question_id: int, ctx: PageContext = Depends(get_context)):
     chain stays intact.
     """
     user = _staff(ctx)
-    source = ctx.db.get(Question, question_id)
-    if source is None:
-        raise HTTPException(status_code=404, detail="common.not_found")
+    source = _any_question(ctx, question_id)
+    if reserved.held(ctx.db, [source.id]):
+        # The copy would not be reserved, and everybody could read it.
+        raise HTTPException(status_code=409, detail="reserved.no_copy")
 
     clone = Question(
         question_type=source.question_type,
@@ -391,6 +406,7 @@ def edit_question(question_id: int, ctx: PageContext = Depends(get_context)):
         "creative/edit.html",
         nav="creative",
         question=question,
+        held=bool(reserved.held(ctx.db, [question.id])),
         missing_figures=missing_figures,
         image_models=[m.name for m in llm.image_models()],
         topics=topics,
@@ -932,17 +948,20 @@ def review_queue(ctx: PageContext = Depends(get_context), user=Depends(require_r
     questions = list(
         ctx.db.scalars(
             select(Question)
-            .where(Question.status == QuestionStatus.IN_REVIEW)
+            .where(Question.status == QuestionStatus.IN_REVIEW, reserved.visible_to(user))
             .order_by(Question.updated_at)
         )
     )
+    held = reserved.held(ctx.db, [q.id for q in questions])
+    for question_id in held:  # this page shows them in full
+        reserved.note(ctx.db, user, "question", question_id, ctx.ip)
     return templates.page(
         ctx,
         "creative/review.html",
         nav="creative",
         questions=questions,
         sent_locales={q.id: _review_locales(q) for q in questions},
-        on_exam=practice_pool.on_coming_exams(ctx.db, [q.id for q in questions]),
+        on_exam=held,
         warnings={q.id: question_warnings(q) for q in questions},
     )
 
@@ -956,9 +975,7 @@ def submit_review(
     comment: str = Form(""),
     open_for_practice: bool = Form(False),
 ):
-    question = ctx.db.get(Question, question_id)
-    if question is None:
-        raise HTTPException(status_code=404, detail="common.not_found")
+    question = _any_question(ctx, question_id)
 
     choice = ReviewDecision(decision)
     ctx.db.add(
@@ -1004,9 +1021,24 @@ def submit_review(
 # --------------------------------------------------------------------------- #
 # Exam builder
 # --------------------------------------------------------------------------- #
+def _exam_to_change(ctx: PageContext, exam_id: int) -> Exam:
+    """An exam that the person works on: see services/reserved.py."""
+    user = _staff(ctx)
+    exam = ctx.db.get(Exam, exam_id)
+    if exam is None:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    if not reserved.works_on(ctx.db, user, exam):
+        raise HTTPException(status_code=403, detail="common.forbidden")
+    return exam
+
+
+def _not_approved(exam: Exam) -> bool:
+    return any(eq.question.status is not QuestionStatus.APPROVED for eq in exam.questions)
+
+
 @router.get("/exams")
 def exam_list(ctx: PageContext = Depends(get_context)):
-    _staff(ctx)
+    user = _staff(ctx)
     exams = list(
         ctx.db.scalars(
             select(Exam)
@@ -1014,7 +1046,16 @@ def exam_list(ctx: PageContext = Depends(get_context)):
             .order_by(Exam.updated_at.desc())
         )
     )
-    return templates.page(ctx, "creative/exams.html", nav="creative", exams=exams)
+    mine = set(ctx.db.scalars(select(Exam.id).where(reserved.named_on(user))))
+    return templates.page(
+        ctx,
+        "creative/exams.html",
+        nav="creative",
+        exams=exams,
+        may_open={e.id for e in exams if user.is_admin or e.id in mine or not reserved.holds(e)},
+        holding={e.id for e in exams if reserved.holds(e)},
+        ended={e.id for e in exams if reserved.has_ended(e)},
+    )
 
 
 @router.post("/exams/new")
@@ -1034,27 +1075,49 @@ def new_exam(ctx: PageContext = Depends(get_context), title: str = Form("Untitle
 
 @router.get("/exams/{exam_id}")
 def edit_exam(exam_id: int, ctx: PageContext = Depends(get_context)):
-    _staff(ctx)
-    exam = ctx.db.get(Exam, exam_id)
+    user = _staff(ctx)
+    db = ctx.db
+    exam = db.get(Exam, exam_id)
     if exam is None:
         raise HTTPException(status_code=404, detail="common.not_found")
+    can_change = reserved.works_on(db, user, exam)
+    if reserved.holds(exam):
+        if not can_change:
+            raise HTTPException(status_code=403, detail="common.forbidden")
+        if exam.questions:
+            reserved.note(db, user, "exam", exam.id, ctx.ip)
+    on_paper = {eq.question_id for eq in exam.questions}
+    visible = set(db.scalars(
+        select(Question.id).where(Question.id.in_(on_paper), reserved.visible_to(user))
+    ))
     available = list(
-        ctx.db.scalars(
+        db.scalars(
             select(Question)
-            .where(Question.status == QuestionStatus.APPROVED)
+            .where(
+                # Their own questions too, so that one can be reserved before it is reviewed.
+                or_(Question.status == QuestionStatus.APPROVED, Question.author_id == user.id),
+                Question.status != QuestionStatus.RETIRED,
+                Question.id.not_in(on_paper),
+                reserved.visible_to(user),
+            )
             .order_by(Question.topic_id, Question.id)
             .limit(500)
         )
-    )
-    on_paper = {eq.question_id for eq in exam.questions}
-    topics = list(ctx.db.scalars(select(Topic).order_by(Topic.order, Topic.id)))
+    ) if can_change else []
+    names_people = user.is_admin or exam.owner_id == user.id
     return templates.page(
         ctx,
         "creative/exam_edit.html",
         nav="creative",
         exam=exam,
-        available=[q for q in available if q.id not in on_paper],
-        topics=topics,
+        available=available,
+        visible=visible,
+        can_change=can_change,
+        holds=reserved.holds(exam),
+        known=reserved.known_before(db, exam) if can_change and reserved.holds(exam) else {},
+        names_people=names_people,
+        staff=reserved.may_be_named(db, exam) if names_people else [],
+        topics=list(db.scalars(select(Topic).order_by(Topic.order, Topic.id))),
         modes=list(ExamMode),
         statuses=list(ExamStatus),
     )
@@ -1062,11 +1125,9 @@ def edit_exam(exam_id: int, ctx: PageContext = Depends(get_context)):
 
 @router.post("/exams/{exam_id}")
 async def save_exam(exam_id: int, request: Request, ctx: PageContext = Depends(get_context)):
-    _staff(ctx)
-    exam = ctx.db.get(Exam, exam_id)
-    if exam is None:
-        raise HTTPException(status_code=404, detail="common.not_found")
+    exam = _exam_to_change(ctx, exam_id)
     form = await request.form()
+    old_status = exam.status
 
     exam.title = (form.get("title") or exam.title).strip()[:300]
     exam.subtitle = (form.get("subtitle") or "").strip()[:300] or None
@@ -1076,8 +1137,15 @@ async def save_exam(exam_id: int, request: Request, ctx: PageContext = Depends(g
         for locale in settings.locales
         if (form.get(f"title__{locale}") or "").strip()
     }
-    exam.mode = ExamMode(form.get("mode") or exam.mode)
+    mode = ExamMode(form.get("mode") or exam.mode)
+    if mode is ExamMode.PRACTICE and not reserved.may_become_practice(ctx.db, ctx.user, exam):
+        raise HTTPException(status_code=409, detail="reserved.not_practice")
+    exam.mode = mode
     exam.status = ExamStatus(form.get("status") or exam.status)
+    live = (ExamStatus.SCHEDULED, ExamStatus.OPEN)
+    notice = ""
+    if exam.status in live and old_status not in live and _not_approved(exam):
+        exam.status, notice = old_status, "&notice=not_approved"
     try:
         exam.duration_minutes = max(1, min(1440, int(form.get("duration_minutes") or 195)))
         exam.max_attempts = max(1, min(20, int(form.get("max_attempts") or 1)))
@@ -1114,8 +1182,9 @@ async def save_exam(exam_id: int, request: Request, ctx: PageContext = Depends(g
         policy["max_focus_losses"] = max(0, min(100, int(form["policy__max_focus_losses"])))
     exam.anticheat_policy = policy
 
+    reserved.paper_changed(ctx.db, exam, ctx.user, ctx.ip)
     ctx.db.flush()
-    return redirect(ctx, f"/creative/exams/{exam.id}?saved=1")
+    return redirect(ctx, f"/creative/exams/{exam.id}?saved=1{notice}")
 
 
 @router.post("/exams/{exam_id}/questions/add")
@@ -1125,11 +1194,10 @@ def add_to_exam(
     question_id: int = Form(...),
     points: float = Form(1.0),
 ):
-    _staff(ctx)
-    exam = ctx.db.get(Exam, exam_id)
-    question = ctx.db.get(Question, question_id)
-    if exam is None or question is None:
-        raise HTTPException(status_code=404, detail="common.not_found")
+    exam = _exam_to_change(ctx, exam_id)
+    question = _any_question(ctx, question_id)
+    if exam.mode is ExamMode.PRACTICE and reserved.held(ctx.db, [question.id]):
+        raise HTTPException(status_code=409, detail="reserved.not_practice")
     if any(eq.question_id == question.id for eq in exam.questions):
         return redirect(ctx, f"/creative/exams/{exam.id}")
 
@@ -1160,30 +1228,64 @@ def add_to_exam(
         )
     )
     ctx.db.flush()
-    return redirect(ctx, f"/creative/exams/{exam.id}#questions")
+    ctx.db.expire(exam, ["questions"])
+    taken = reserved.paper_changed(ctx.db, exam, ctx.user, ctx.ip)
+    return redirect(
+        ctx, f"/creative/exams/{exam.id}?added={question.id}{'&taken=1' if taken else ''}#questions"
+    )
 
 
 @router.post("/exams/{exam_id}/questions/{exam_question_id}/remove")
 def remove_from_exam(
     exam_id: int, exam_question_id: int, ctx: PageContext = Depends(get_context)
 ):
-    _staff(ctx)
+    exam = _exam_to_change(ctx, exam_id)
     exam_question = ctx.db.get(ExamQuestion, exam_question_id)
     if exam_question is None or exam_question.exam_id != exam_id:
         raise HTTPException(status_code=404, detail="common.not_found")
+    if not reserved.may_give_back(ctx.db, ctx.user, exam):
+        raise HTTPException(status_code=409, detail="reserved.already_sat")
     ctx.db.delete(exam_question)
     ctx.db.flush()
     return redirect(ctx, f"/creative/exams/{exam_id}#questions")
 
 
+@router.post("/exams/{exam_id}/people")
+def name_person(
+    exam_id: int, ctx: PageContext = Depends(get_context), user_id: int = Form(...),
+    action: str = Form("add"),
+):
+    """Let somebody work on an exam, or stop it. Only its creator and admins decide this."""
+    exam = _exam_to_change(ctx, exam_id)
+    if not (ctx.user.is_admin or exam.owner_id == ctx.user.id):
+        raise HTTPException(status_code=403, detail="common.forbidden")
+    if action not in ("add", "remove"):
+        raise HTTPException(status_code=400, detail="bad_request")
+    person = ctx.db.get(User, user_id)
+    if person is None or (action == "add" and not person.is_staff):
+        raise HTTPException(status_code=404, detail="common.not_found")
+    if reserved.name(ctx.db, exam, person, action == "add"):
+        ctx.db.add(
+            AuditLog(
+                actor_id=ctx.user.id,
+                action=f"exam_person_{'added' if action == 'add' else 'removed'}",
+                entity_type="exam",
+                entity_id=exam.id,
+                payload={"user_id": person.id, "username": person.username},
+                ip_address=ctx.ip,
+            )
+        )
+    return redirect(ctx, f"/creative/exams/{exam.id}#people")
+
+
 @router.post("/exams/{exam_id}/publish")
 def publish_exam(exam_id: int, ctx: PageContext = Depends(get_context)):
-    user = _staff(ctx)
-    exam = ctx.db.get(Exam, exam_id)
-    if exam is None:
-        raise HTTPException(status_code=404, detail="common.not_found")
+    exam = _exam_to_change(ctx, exam_id)
+    user = ctx.user
     if not exam.questions:
         raise HTTPException(status_code=400, detail="exam_has_no_questions")
+    if _not_approved(exam):
+        return redirect(ctx, f"/creative/exams/{exam.id}?notice=not_approved")
     exam.status = ExamStatus.SCHEDULED if exam.opens_at else ExamStatus.OPEN
     ctx.db.add(
         AuditLog(
@@ -1195,6 +1297,7 @@ def publish_exam(exam_id: int, ctx: PageContext = Depends(get_context)):
             ip_address=ctx.ip,
         )
     )
+    reserved.paper_changed(ctx.db, exam, user, ctx.ip)
     ctx.db.flush()
     paper.forget()
     for locale in settings.locales:  # so that the first students do not wait for it

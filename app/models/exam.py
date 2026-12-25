@@ -78,6 +78,10 @@ class Exam(Base):
     allowed_school_ids: Mapped[list] = mapped_column(JSON, default=list)
     registration_required: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # When an admin gave the questions of this exam back to the question bank. Until then they
+    # are reserved for it: see services/reserved.py.
+    questions_released_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
     sections: Mapped[list["ExamSection"]] = relationship(
         back_populates="exam",
         cascade="all, delete-orphan",
@@ -94,6 +98,9 @@ class Exam(Base):
     )
     enrollments: Mapped[list["ExamEnrollment"]] = relationship(
         back_populates="exam", cascade="all, delete-orphan"
+    )
+    helpers: Mapped[list["ExamHelper"]] = relationship(
+        cascade="all, delete-orphan", order_by="ExamHelper.id"
     )
 
     def policy(self, key: str, default=None):
@@ -185,6 +192,18 @@ class ExamQuestion(Base):
     exam: Mapped[Exam] = relationship(back_populates="questions")
     section: Mapped[ExamSection | None] = relationship(back_populates="questions")
     question: Mapped["Question"] = relationship(lazy="selectin")
+
+
+class ExamHelper(Base):
+    """Somebody named to work on an exam: they see its reserved questions and may change it."""
+
+    __tablename__ = "exam_helpers"
+    __table_args__ = (UniqueConstraint("exam_id", "user_id", name="uq_exam_helper"),)
+
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+    user: Mapped["User"] = relationship()
 
 
 class ExamEnrollment(Base):

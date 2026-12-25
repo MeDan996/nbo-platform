@@ -2,48 +2,34 @@
 
 Approval says that a question is correct. Whether students may practise on it is a separate
 decision of a reviewer, and the answer is no until somebody says yes: an approved question
-may be waiting for an exam.
+may be waiting for an exam. One that is reserved for an exam (services/reserved.py) is never
+offered, whatever a reviewer decided before.
 """
 from __future__ import annotations
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
-from app.db import utcnow
 from app.models.content import Question
-from app.models.enums import ExamMode, ExamStatus, QuestionStatus
-from app.models.exam import Exam, ExamQuestion
+from app.models.enums import QuestionStatus
 from app.models.security import AuditLog
 from app.models.user import User
+from app.services import reserved
 
 # The condition for every query that offers questions to students for practice.
-OFFERED = and_(Question.status == QuestionStatus.APPROVED, Question.open_for_practice.is_(True))
-
-
-def on_coming_exams(db: Session, question_ids: list[int]) -> set[int]:
-    """Those of the questions that are on the paper of an exam that is not over."""
-    if not question_ids:
-        return set()
-    return set(
-        db.scalars(
-            select(ExamQuestion.question_id)
-            .join(Exam, Exam.id == ExamQuestion.exam_id)
-            .where(
-                ExamQuestion.question_id.in_(question_ids),
-                Exam.mode != ExamMode.PRACTICE,
-                Exam.status.not_in([ExamStatus.CLOSED, ExamStatus.ARCHIVED]),
-                or_(Exam.closes_at.is_(None), Exam.closes_at > utcnow()),
-            )
-        )
-    )
+OFFERED = and_(
+    Question.status == QuestionStatus.APPROVED,
+    Question.open_for_practice.is_(True),
+    ~reserved.RESERVED,
+)
 
 
 def set_open(db: Session, questions: list[Question], open_: bool, actor: User, ip: str) -> int:
     """Open or close questions for practice. Returns how many are now as asked.
 
-    A question that is not approved, or is on the paper of a coming exam, is not opened.
+    A question that is not approved, or is reserved for an exam, is not opened.
     """
-    held = on_coming_exams(db, [q.id for q in questions]) if open_ else set()
+    held = reserved.held(db, [q.id for q in questions]) if open_ else set()
     done = 0
     for question in questions:
         if open_ and (question.status is not QuestionStatus.APPROVED or question.id in held):
