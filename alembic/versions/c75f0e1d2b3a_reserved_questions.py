@@ -5,7 +5,7 @@ mock exams that are open without an end and show the answers at once: nothing in
 Questions of all other exams are closed for practice.
 
 Revision ID: c75f0e1d2b3a
-Revises: e8a9b0c1d2f3
+Revises: d4f5a6b7c8e9
 Create Date: 2026-12-26 18:00:00
 
 """
@@ -16,7 +16,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = 'c75f0e1d2b3a'
-down_revision: Union[str, Sequence[str], None] = 'e8a9b0c1d2f3'
+down_revision: Union[str, Sequence[str], None] = 'd4f5a6b7c8e9'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
