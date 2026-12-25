@@ -4,7 +4,8 @@ from __future__ import annotations
 import time
 from collections import Counter, defaultdict
 
-KINDS = ["sign in", "start", "exam page", "questions", "save answer", "send events", "check clock", "submit", "other page"]
+KINDS = ["sign in", "start", "exam page", "questions", "save answer", "sign of life",
+         "sent away for a while", "submit", "other page"]
 SAFE = "from an answer to it being safe"
 
 

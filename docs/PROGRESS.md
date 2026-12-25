@@ -16,8 +16,8 @@ issue, test and migration figures are out of date.
 
 **State**
 
-- Production (`master`, `d713c36`, promoted 25 Dec) has everything built so far. The open
-  issues are the plan, #56 to #95. `dev` is ahead of `master` only by notes.
+- Production (`master`, `0c08ddb`, promoted 26 Dec) has everything built so far. The open
+  issues are the plan, #56 to #95. `dev` has issue 65 on top.
 - Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
   owner chose Azure OpenAI over Claude on 13 Dec.
@@ -65,11 +65,12 @@ issue, test and migration figures are out of date.
   since 25 Dec.
 - Background marking (issue 62) is in production since 25 Dec.
 - Closing exams in the background and stored figures (issue 63) are in production since 25 Dec.
-- The exam paper prepared once (issue 64) is on `dev` since 26 Dec, with a repair of signing in:
-  a class that signed in at the same moment from a new address got error pages. A first version
-  let students download a locked paper while they waited; the owner did not want that, and it
-  was removed before it reached production.
-- 539 tests pass, 2 are skipped. One migration head: `d7f8a9b0c1e2`.
+- The exam paper prepared once (issue 64) is in production since 26 Dec, with a repair of signing
+  in: a class that signed in at the same moment from a new address got error pages. A first
+  version let students download a locked paper while they waited; the owner did not want that,
+  and it was removed before it reached production.
+- One small request for saving (issue 65) is on `dev` since 26 Dec.
+- 557 tests pass, 2 are skipped. One migration head: `e8a9b0c1d2f3`.
 
 **Working on the next issues**
 

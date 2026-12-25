@@ -677,6 +677,7 @@
   "survival.saved": "All answers saved",
   "survival.saving": "Saving…",
   "survival.signed_in_as": "You are signed in as {name} ({username}).",
+  "survival.signed_out": "You are signed out. Sign in again in another tab and keep this page open: your answers are here and will be saved then.",
   "survival.start": "Start exam",
   "survival.submit": "Submit exam",
   "survival.submit_confirm_body": "You have {unanswered} unanswered question(s). Once submitted you cannot change your answers.",

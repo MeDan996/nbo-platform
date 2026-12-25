@@ -139,6 +139,9 @@ class AttemptAnswer(Base):
     revision_count: Mapped[int] = mapped_column(Integer, default=0)
     flagged_for_review: Mapped[bool] = mapped_column(Boolean, default=False)  # by the participant
     answered_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # Which load of the exam page saved this last, and its number there (services/saving.py).
+    save_page: Mapped[str | None] = mapped_column(String(16))
+    save_seq: Mapped[int | None] = mapped_column(Integer)
     # Set by a human grader for OPEN_RESPONSE.
     grader_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     grader_note: Mapped[str | None] = mapped_column(Text)

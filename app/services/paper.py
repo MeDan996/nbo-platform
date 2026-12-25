@@ -28,7 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.content import Figure, Question, Statement, Topic
-from app.models.enums import ExamMode
+from app.models.enums import ExamMode, QuestionType
 from app.models.exam import Exam, ExamQuestion
 from app.services import markup
 
@@ -71,6 +71,7 @@ class Entry:
     question_id: int
     section_id: int | None
     points: float
+    kind: QuestionType
     statements: tuple[tuple[int, bool], ...]  # (id, keeps its position)
 
 
@@ -86,10 +87,11 @@ def outline(db: Session, exam: Exam) -> list[Entry]:
         ):
             statements.setdefault(question_id, []).append((sid, bool(pinned)))
         return [
-            Entry(eq, question_id, section_id, points, tuple(statements.get(question_id, ())))
-            for eq, question_id, section_id, points in db.execute(
+            Entry(eq, question_id, section_id, points, kind, tuple(statements.get(question_id, ())))
+            for eq, question_id, section_id, points, kind in db.execute(
                 select(ExamQuestion.id, ExamQuestion.question_id, ExamQuestion.section_id,
-                       ExamQuestion.points)
+                       ExamQuestion.points, Question.question_type)
+                .join(Question, Question.id == ExamQuestion.question_id)
                 .where(ExamQuestion.exam_id == exam.id)
                 .order_by(ExamQuestion.order, ExamQuestion.id)
             )
