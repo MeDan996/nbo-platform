@@ -17,7 +17,7 @@ from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus
 from app.models.exam import Exam
 from app.models.security import CheatFlag
 from app.responses import redirect
-from app.services import anticheat, exam_engine, marking, paper, reserved, saving, stats, telemetry
+from app.services import anticheat, control, exam_engine, marking, paper, reserved, saving, stats, telemetry
 from app.services.auth import client_ip, read_session, require_user
 from app.services.exam_engine import ExamEngineError
 from app.templating import PageContext, get_context, templates
@@ -178,6 +178,8 @@ def player(attempt_id: int, ctx: PageContext = Depends(get_context)):
     given = {a.exam_question_id: a for a in attempt.answers}
     data = {
         "paper": f"/survival/attempt/{attempt.id}/paper?lang={ctx.locale}",
+        "extra": attempt.extra_minutes,
+        "notices": control.notices(ctx.db, exam.id),
         "order": [
             {
                 "eq": entry["eq"],
@@ -252,6 +254,7 @@ def sync(
     return JSONResponse({
         "saved": saved.answers, "refused": saved.refused, "stored": saved.events,
         "seconds_remaining": saved.seconds_remaining, "elapsed_ms": saved.elapsed_ms,
+        "extra": saved.extra_minutes, "notices": saved.notices,
     })
 
 
@@ -358,10 +361,13 @@ def submit(
 
     The exam page asks for JSON, because it repeats this until it hears an answer.
     """
-    if payload:
-        _save_unsent(request, ctx, attempt_id, payload)
+    by_time = _save_unsent(request, ctx, attempt_id, payload) if payload else False
     attempt = _get_attempt(ctx, attempt_id)
     _own_attempt(ctx, attempt)
+    left = attempt.seconds_remaining(utcnow())
+    if by_time and attempt.is_live and left > 5:
+        # An organiser has given more time, and the page did not know of it yet.
+        return JSONResponse({"seconds_remaining": left, "extra": attempt.extra_minutes})
     exam_engine.submit_attempt(ctx.db, attempt, auto=False, ip=ctx.ip)
     response = redirect(ctx, f"/survival/attempt/{attempt.id}/result")  # commits
     marking.wake()
@@ -370,14 +376,15 @@ def submit(
     return response
 
 
-def _save_unsent(request: Request, ctx: PageContext, attempt_id: int, payload: str) -> None:
-    """In the same way as during the exam: after the end of the time nothing is accepted."""
+def _save_unsent(request: Request, ctx: PageContext, attempt_id: int, payload: str) -> bool:
+    """In the same way as during the exam: after the end of the time nothing is accepted.
+    Returns whether the page submits by itself because its clock ran out."""
     try:
         unsent = json.loads(payload)
     except ValueError:
-        return
+        return False
     if not isinstance(unsent, dict):
-        return
+        return False
     token = request.cookies.get(settings.session_cookie)
     try:
         saving.save(
@@ -387,6 +394,7 @@ def _save_unsent(request: Request, ctx: PageContext, attempt_id: int, payload: s
         )
     except saving.NotYours as refusal:
         raise HTTPException(status_code=refusal.status, detail="common.forbidden")
+    return unsent.get("by_time") is True
 
 
 # --------------------------------------------------------------------------- #

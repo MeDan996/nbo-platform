@@ -16,8 +16,8 @@ issue, test and migration figures are out of date.
 
 **State**
 
-- Production (`master`, `156062c`, promoted 26 Dec) has everything built so far. The open
-  issues are the plan, #56 to #95. `dev` has issues 69, 75 and 84 on top.
+- Production (`master`, `80b26d1`, promoted 26 Dec) has everything built so far. The open
+  issues are the plan, #56 to #95. `dev` has issue 70 on top.
 - Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
   owner chose Azure OpenAI over Claude on 13 Dec.
@@ -70,15 +70,17 @@ issue, test and migration figures are out of date.
   version let students download a locked paper while they waited; the owner did not want that,
   and it was removed before it reached production.
 - One small request for saving (issue 65) is in production since 26 Dec.
-- On `dev` since 26 Dec: answers kept on the device without a connection (issue 69), questions
+- On `dev` since 26 Dec: the control panel for the day of an exam (issue 70). Alerts to phones
+  need a Telegram bot ([EXAM_DAY.md](EXAM_DAY.md)); sending has never been tried for real.
+- In production since 26 Dec: answers kept on the device without a connection (issue 69), questions
   reserved for an exam (issue 75), a fair comparison of answers (issue 84), and a repair of the
   numbers under Administration, Networks, which counted repeated sign-ins as other people.
 - **Issue 84 is not marked as done:** of copies of 30 whole questions among 20,000 students it finds
   63 to 78% in true/false papers, less in other papers ([report](loadtest/2026-12-26-similarity.md)).
   The owner decides whether that is enough.
-- After issue 75 is promoted, an admin should look through the exams for old drafts: their
+- Issue 75 is in production: an admin should look through the exams for old drafts: their
   questions are reserved now, and closed for practice.
-- 614 tests pass, 2 are skipped. One migration head: `c3e4f5a6b7d8`.
+- 649 tests pass, 2 are skipped. One migration head: `a7b1c2d3e4f6`.
 
 **Working on the next issues**
 

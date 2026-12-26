@@ -138,6 +138,7 @@ def test_no_address_shows_a_reserved_question(client, db, topic, people, who, st
         "exam_question_id": [exam.questions[0].id], "slug": [exam.slug, old.slug, released.slug],
         "attempt_id": [attempt.id], "user_id": [user.id], "username": [people["writer"].username],
         "job_id": [job.id], "issue_id": [issue.id], "number": [issue.id], "file_id": [1], "index": [0],
+        "entry_id": [1], "notice_id": [1],
         "asset_id": [1], "attachment_id": [1], "olympiad_id": [past.exam.olympiad_id],
         "flag_id": [1], "ip_id": [1], "token_id": [1], "path": ["figures/unknown.png"],
     }

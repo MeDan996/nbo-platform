@@ -104,6 +104,8 @@ def start_attempt(
         or 0
     )
 
+    from app.services import control  # it uses modules that use this one
+
     now = utcnow()
     deadline = now + timedelta(minutes=exam.duration_minutes)
     if exam.closes_at:
@@ -130,6 +132,8 @@ def start_attempt(
     )
     db.add(attempt)
     db.flush()
+    attempt.extra_minutes = control.extra_for(db, exam.id, user)  # only now, see control.py
+    attempt.expires_at = deadline + timedelta(minutes=attempt.extra_minutes)
 
     attempt.question_order = _build_question_order(exam, entries, seed=attempt.id * 7919 + user.id)
     db.flush()

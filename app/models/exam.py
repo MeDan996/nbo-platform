@@ -60,6 +60,9 @@ class Exam(Base):
     opens_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     closes_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     results_visible_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # Until when somebody with extra time may be writing, if that is after `closes_at`.
+    # Kept up to date by control.set_latest_end.
+    latest_end: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
     max_attempts: Mapped[int] = mapped_column(Integer, default=1)
     is_rated: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -141,6 +144,8 @@ class Exam(Base):
         when = when or utcnow()
         if self.mode is ExamMode.PRACTICE or self.show_feedback_immediately:
             return True
+        if self.latest_end and when < self.latest_end:
+            return False  # somebody is still writing, and must not hear the answers
         if self.results_visible_at:
             return when >= self.results_visible_at
         if self.closes_at:

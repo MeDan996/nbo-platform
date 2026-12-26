@@ -51,6 +51,7 @@
               <td class="text-right nowrap">
                 <a class="btn btn-sm btn-outline" href="/admin/exams/{{ exam.id }}/sittings">{{ t('sittings.link') }}</a>
                 {% if exam.mode != 'practice' %}
+                <a class="btn btn-sm btn-outline" href="/admin/exams/{{ exam.id }}/live">{{ t('live.link') }}</a>
                 <a class="btn btn-sm btn-outline" href="/admin/exams/{{ exam.id }}/reserved">{{ t('reserved.link') }}</a>
                 {% endif %}
                 <a class="btn btn-sm btn-outline" href="/admin/exams/{{ exam.id }}/analysis">analysis</a>

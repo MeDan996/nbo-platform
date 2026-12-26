@@ -47,6 +47,8 @@ class Attempt(Base):
     started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # Wall-clock deadline: min(start + duration, exam close). Authoritative.
     expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # How much of that was given by an organiser, see services/control.py.
+    extra_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     submitted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # Empty on a finished sitting: it still has to be marked, see services/marking.py.
     graded_at: Mapped[datetime | None] = mapped_column(UtcDateTime)

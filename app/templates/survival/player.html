@@ -26,6 +26,7 @@
     </button>
   </div>
   <div class="offline-note" id="offline-note" role="status" hidden></div>
+  <div id="exam-notices" role="status"></div>
 </div>
 {% endblock %}
 
@@ -46,6 +47,9 @@
         "kept_newer": t("survival.kept_newer", list="{list}"),
         "offline_kept": t("survival.offline_kept"),
         "offline_unsafe": t("survival.offline_unsafe"),
+        "more_time": t("survival.more_time", count="{count}"),
+        "less_time": t("survival.less_time"),
+        "close": t("common.close"),
         "submitting": t("survival.submitting"),
         "submit_waiting": t("survival.submit_waiting"),
         "submit_late": t("survival.submit_late"),

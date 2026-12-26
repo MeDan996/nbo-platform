@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (614 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (649 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -112,6 +112,17 @@ question are not recognised as duplicates; review error messages are in English 
   A request without an answer carries `X-NBO-Can-Wait` and is turned away first when the site is
   full (`app/gate.py`). The old addresses (`/answer`, `/events`, `/event`, `/state`) stay for pages
   opened before; the load test checks the stored answers through `/state`.
+- **Control panel** (`/admin/exams/<id>/live`, `routers/live.py`, `services/control.py`, guide in
+  [docs/EXAM_DAY.md](docs/EXAM_DAY.md)): extra time for a student, a school or all; reopening;
+  announcements; live numbers. Extra time and announcements reach students with the answer to `/sync`.
+  `ExamExtraTime` says who gets time, `Attempt.extra_minutes` what is in the deadline already.
+  Read the top of `control.py` before you change the order of its locks. `Exam.latest_end` holds
+  the results back while somebody is writing: call `set_latest_end` when a deadline changes.
+- `services/presence.py`: requests leave a note in memory, a thread writes them every 15 s
+  (`attempt_presence`, `site_minutes`) and raises alerts. Never write such things in `/sync`.
+- A page whose clock runs out submits with `by_time`; the server may answer that there is time left.
+- **SQL that differs between Postgres and SQLite has to be tried on Postgres by hand**: the tests
+  run on SQLite only, and extra time passed them all while it failed on Postgres.
 - **Unsent answers stay on the device** (`static/js/exam-store.js`, localStorage, one entry per
   student, attempt and page load) until the server confirms them, and are put back after a reload.
   Never store questions there. An answer is put back only if the server's last change

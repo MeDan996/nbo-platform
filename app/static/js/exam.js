@@ -110,6 +110,57 @@ window.NBO_EXAM = function (openedAt, data, fill) {
     offlineNote.hidden = !yes;
   }
 
+  /* What organisers say during the exam: announcements, and more time. */
+  var noticeBox = document.getElementById("exam-notices");
+  var extra = 0;
+  var closed = {};   /* announcements the student has read */
+  var HEARD = "nbo-heard-" + ATTEMPT;
+  try { closed = JSON.parse(sessionStorage.getItem(HEARD)) || {}; } catch (e) { closed = {}; }
+
+  function notice(id, text) {
+    var row = noticeBox.querySelector('[data-notice="' + id + '"]');
+    if (!row) {
+      row = document.createElement("div");
+      row.className = "exam-notice";
+      row.dataset.notice = id;
+      row.appendChild(document.createElement("span"));
+      var button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "×";
+      button.setAttribute("aria-label", t("close"));
+      button.addEventListener("click", function () {
+        row.remove();
+        closed[id] = 1;
+        try { sessionStorage.setItem(HEARD, JSON.stringify(closed)); } catch (e) { /* off */ }
+      });
+      row.appendChild(button);
+      noticeBox.appendChild(row);
+    }
+    if (row.firstChild.textContent !== text) row.firstChild.textContent = text;
+  }
+
+  function hear(data) {
+    if (typeof data.extra === "number" && data.extra !== extra) {
+      var more = data.extra - extra;
+      extra = data.extra;
+      notice("time" + extra, more > 0 ? t("more_time").replace("{count}", more) : t("less_time"));
+    }
+    if (!data.notices) return;
+    var language = document.documentElement.lang;
+    var now = {};
+    data.notices.forEach(function (n) {
+      now[n.id] = 1;
+      if (!closed[n.id]) notice(n.id, n.texts[language] || n.texts.ru || n.texts.ky || n.texts.en);
+    });
+    /* Withdrawn ones go away. */
+    noticeBox.querySelectorAll("[data-notice]").forEach(function (row) {
+      var id = row.dataset.notice;
+      if (id.indexOf("time") !== 0 && !now[id]) row.remove();
+    });
+  }
+  extra = data.extra || 0;
+  hear(data);
+
   function setSaveState(state) {
     if (!saveEl) return;
     saveEl.classList.remove("is-saving", "is-error");
@@ -195,6 +246,7 @@ window.NBO_EXAM = function (openedAt, data, fill) {
         events = events.filter(function (e) { return batch.indexOf(e) < 0; });
         keepEvents();
         setRemaining(data.seconds_remaining);
+        hear(data);
         setClock(data.elapsed_ms);
       });
     }).catch(function (error) {
@@ -724,9 +776,11 @@ window.NBO_EXAM = function (openedAt, data, fill) {
   var tries = 0;
   var retryTimer = null;
   var timeUp = false;
+  var asked = false;       /* the student has pressed Submit */
 
   function finish(byTime) {
     if (submitted) return;
+    if (!byTime) asked = true;
     if (byTime && !timeUp) {
       timeUp = true;
       showWaiting(tries ? "submit_late" : "");
@@ -751,7 +805,7 @@ window.NBO_EXAM = function (openedAt, data, fill) {
 
   /* Back to work until the connection returns. */
   function goBack() {
-    finishing = false;
+    finishing = timeUp = asked = false;
     clearTimeout(retryTimer);
     if (submission) submission.abort();
     submission = null;
@@ -776,7 +830,9 @@ window.NBO_EXAM = function (openedAt, data, fill) {
     var giveUp = setTimeout(function () { control.abort(); }, 40000);
     var body = new URLSearchParams({ payload: JSON.stringify({
       answers: Object.keys(pending).map(function (key) { return pending[key]; }),
-      events: events.slice(-500)
+      events: events.slice(-500),
+      /* Then the server may answer that there is more time now. */
+      by_time: timeUp && !asked
     }) }).toString();
     fetch(BASE + "/submit", {
       method: "POST", body: body, credentials: "same-origin", signal: control.signal,
@@ -789,7 +845,12 @@ window.NBO_EXAM = function (openedAt, data, fill) {
         problem.pause = parseInt(res.headers.get("Retry-After"), 10) * 1000 || 0;
         throw problem;
       }
-      return res.json().then(function (reply) { leaveFor(reply.redirect); });
+      return res.json().then(function (reply) {
+        if (reply.redirect) { leaveFor(reply.redirect); return; }
+        setRemaining(reply.seconds_remaining);
+        hear(reply);
+        goBack();
+      });
     }).catch(function (error) {
       if (submission !== control) return;   /* the student went back to the questions */
       submission = null;
