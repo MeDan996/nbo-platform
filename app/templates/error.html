@@ -8,7 +8,8 @@
     {% elif status_code == 403 %}{{ t('common.forbidden') }}
     {% else %}{{ t('common.error') }}{% endif %}
   </h1>
-  <p class="text-muted mono">{{ detail }}</p>
+  {% if detail.startswith('reserved.') %}<p>{{ t(detail) }}</p>
+  {% else %}<p class="text-muted mono">{{ detail }}</p>{% endif %}
   <a class="btn btn-primary" href="/">{{ t('nav.home') }}</a>
 </div>
 {% endblock %}

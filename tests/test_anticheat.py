@@ -26,7 +26,6 @@ from app.services.anticheat import (
     check_exam_access,
     handle_event,
     recompute_risk,
-    similarity_index,
 )
 from tests.conftest import make_exam, make_question, make_user
 
@@ -232,39 +231,6 @@ def test_duplicate_flags_are_merged_not_repeated(db):
     flags = db.query(CheatFlag).filter(CheatFlag.attempt_id == attempt.id).all()
     assert len(flags) == 1
     assert flags[0].details["count"] == 3
-
-
-# --------------------------------------------------------------------------- #
-# Collusion
-# --------------------------------------------------------------------------- #
-def test_similarity_ignores_agreement_on_correct_answers():
-    """Two strong candidates agreeing on right answers proves nothing."""
-    a = {str(i): (True, True) for i in range(20)}
-    b = {str(i): (True, True) for i in range(20)}
-    stats = similarity_index(a, b)
-    assert stats["errors_in_common"] == 0
-    assert stats["index"] == 0.0
-
-
-def test_similarity_flags_identical_wrong_answers():
-    """Matching *errors* are the signal - the Harpp-Hogan index."""
-    a = {str(i): (True, False) for i in range(10)}
-    b = {str(i): (True, False) for i in range(10)}
-    stats = similarity_index(a, b)
-    assert stats["errors_in_common"] == 10
-    assert stats["differences"] == 0
-    assert stats["index"] == 10.0
-
-
-def test_similarity_index_falls_as_answers_diverge():
-    a = {str(i): (True, False) for i in range(10)}
-    b = dict(a)
-    for i in range(6):
-        b[str(i)] = (False, False)  # different answers on six items
-    stats = similarity_index(a, b)
-    assert stats["errors_in_common"] == 4
-    assert stats["differences"] == 6
-    assert stats["index"] < 1.0  # below the investigate-by-hand threshold
 
 
 def test_an_address_and_a_phone_model_count_their_people(db):

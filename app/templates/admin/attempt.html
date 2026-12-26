@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import severity_badge, risk_meter, user_chip %}
+{% from "_macros.html" import severity_badge, risk_meter, user_chip, flag_details %}
 {% block title %}attempt #{{ attempt.id }}{% endblock %}
 {% block content %}
 <div class="wrap page">
@@ -55,9 +55,7 @@
           <b>{{ t('rule.' ~ flag.rule) }}</b>
           {{ severity_badge(flag.severity, t) }}
         </div>
-        <div class="text-small mono text-muted">
-          {% for key, value in (flag.details or {}).items() %}{{ key }}={{ value }} {% endfor %}
-        </div>
+        {{ flag_details(flag, t) }}
         {% if flag.related_user_id and related_users.get(flag.related_user_id) %}
           <div class="text-small">↔ <a href="/u/{{ related_users[flag.related_user_id].username }}">
             {{ related_users[flag.related_user_id].username }}</a></div>
@@ -78,6 +76,16 @@
       {% else %}
         <p class="text-muted">{{ t('admin.no_flags') }}</p>
       {% endfor %}
+      {% if named_in %}
+      <h4 style="font-size:14px">{{ t('same.named_in') }}</h4>
+      {% for flag in named_in %}
+      <div class="panel" style="margin-bottom:10px">
+        <div class="row-between"><b>{{ flag.user.username if flag.user else '—' }}</b>
+          <span class="badge badge-outline">{{ flag.status }}</span></div>
+        {{ flag_details(flag, t, other=flag.attempt_id) }}
+      </div>
+      {% endfor %}
+      {% endif %}
     </div>
   </div>
 

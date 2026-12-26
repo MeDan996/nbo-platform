@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, practice_badge, empty_state %}
+{% from "_macros.html" import status_badge, practice_badge, reserved_badge, empty_state %}
 {% block title %}{{ t('nav.question_bank') }}{% endblock %}
 {% block content %}
 <div class="wrap page">
@@ -109,11 +109,14 @@
             <td class="text-small">{{ question.topic.name(locale) if question.topic else '—' }}</td>
             <td class="text-small">{{ t('difficulty.' ~ question.difficulty) }}</td>
             <td class="text-small mono">{{ question.locales | join(' ') }}</td>
-            <td>{{ status_badge(question.status, t) }} {{ practice_badge(question, t) }}</td>
+            <td>{{ status_badge(question.status, t) }} {{ practice_badge(question, t) }}
+              {% if question.id in held %}{{ reserved_badge(t) }}{% endif %}</td>
             <td class="text-right nowrap">
+              {% if question.id not in held %}
               <form method="post" action="/creative/questions/{{ question.id }}/clone" class="inline-form">
                 <button class="btn btn-sm btn-outline" type="submit">{{ t('creative.from_template') }}</button>
               </form>
+              {% endif %}
             </td>
           </tr>
         {% endfor %}

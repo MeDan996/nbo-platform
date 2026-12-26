@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, insert, select
@@ -393,14 +393,15 @@ class FinalisationReport:
     rated: bool = False
     rating_changes: int = 0
     flagged_attempts: int = 0
-    # False if there were too many sittings to compare their answers.
-    compared: bool = True
+    # How the comparison of answers went, see services/comparing.py.
+    comparison: dict = field(default_factory=dict)
     # Sittings that could not be marked, and are left out.
     unmarked: int = 0
 
 
 def finalise_exam(
-    db: Session, exam: Exam, apply_ratings: bool = True, step: Callable[[str], None] = lambda name: None
+    db: Session, exam: Exam, apply_ratings: bool = True, step: Callable[[str], None] = lambda name: None,
+    compare: bool = True,
 ) -> FinalisationReport:
     """Close the books on an exam: rank the field, apply ratings, store its statistics.
 
@@ -408,7 +409,7 @@ def finalise_exam(
     unique constraint on `rating_changes`, so a second call will not double-count.
     `step` is called before each part, and may commit.
     """
-    from app.services import marking  # it uses this module
+    from app.services import comparing, marking  # marking uses this module
 
     report = FinalisationReport()
 
@@ -428,18 +429,8 @@ def finalise_exam(
         step("submitting")
     step("marking")
     report.unmarked = marking.mark_exam(db, exam, step)
-    step("comparing")
-    report.compared = anticheat.compare_sittings(db, exam)
     step("ranking")
     report.participants = stats.rank_attempts(db, exam)
-    report.flagged_attempts = int(
-        db.scalar(
-            select(func.count(Attempt.id)).where(
-                Attempt.exam_id == exam.id, stats.MARKED, Attempt.is_flagged.is_(True)
-            )
-        )
-        or 0
-    )
     if apply_ratings and exam.is_rated and report.participants:
         step("rating")
         report.rated = True
@@ -449,6 +440,18 @@ def finalise_exam(
     stats.compute_exam_statistics(db, exam)
     if exam.status is not ExamStatus.ARCHIVED:
         exam.status = ExamStatus.CLOSED
+
+    # Last, because it takes minutes: the results are complete without it.
+    step("comparing")
+    report.comparison = comparing.compare_exam(db, exam, step) if compare else {"state": "failed"}
+    report.flagged_attempts = int(
+        db.scalar(
+            select(func.count(Attempt.id)).where(
+                Attempt.exam_id == exam.id, stats.MARKED, Attempt.is_flagged.is_(True)
+            )
+        )
+        or 0
+    )
     return report
 
 

@@ -20,8 +20,10 @@ from app.models.security import (
 )
 from app.models.user import School, User
 from app.responses import redirect
-from app.services import closing, exam_engine, stats
-from app.services.anticheat import departures, event_ms, recompute_risk, seconds_away
+from app.services import closing, exam_engine, reserved, stats
+from app.services.anticheat import (
+    OLD_SAME_ANSWERS, SAME_ANSWERS, departures, event_ms, recompute_risk, seconds_away,
+)
 from app.services.auth import is_private_ip, require_admin
 from app.templating import PageContext, get_context, templates
 
@@ -104,7 +106,8 @@ def integrity(
     flags = list(ctx.db.scalars(stmt.limit(300)))
 
     # Sort by severity weight rather than the enum's alphabetical order.
-    flags.sort(key=lambda f: -FlagSeverity(f.severity).score)
+    # What the old check of matching answers found comes last: it was mostly chance.
+    flags.sort(key=lambda f: (f.rule == OLD_SAME_ANSWERS, -FlagSeverity(f.severity).score))
     attempts = {f.attempt_id: ctx.db.get(Attempt, f.attempt_id) for f in flags if f.attempt_id}
     exams = list(ctx.db.scalars(select(Exam).order_by(Exam.id.desc()).limit(50)))
     return templates.page(
@@ -134,6 +137,16 @@ def attempt_detail(
     exam_engine.mark_attempt(ctx.db, attempt)
     ctx.db.flush()
     flags = list(ctx.db.scalars(select(CheatFlag).where(CheatFlag.attempt_id == attempt.id)))
+    # A pair of sittings with the same answers has one flag, on the later of the two.
+    named_in = [
+        f for f in ctx.db.scalars(
+            select(CheatFlag).where(
+                CheatFlag.exam_id == attempt.exam_id, CheatFlag.rule == SAME_ANSWERS,
+                CheatFlag.related_user_id == attempt.user_id,
+            )
+        )
+        if (f.details or {}).get("other_attempt_id") == attempt.id
+    ]
     events = list(
         ctx.db.scalars(
             select(AttemptEvent)
@@ -170,6 +183,7 @@ def attempt_detail(
         nav="admin",
         attempt=attempt,
         flags=flags,
+        named_in=named_in,
         events=_event_rows(attempt, events),
         away_seconds=seconds_away(gaps),
         same_browser=same_browser,
@@ -545,6 +559,41 @@ def release_results(
     return redirect(ctx, f"/survival/{exam.slug}/standings")
 
 
+@router.get("/exams/{exam_id}/reserved")
+def reserved_questions(
+    exam_id: int,
+    ctx: PageContext = Depends(get_context),
+    admin: User = Depends(require_admin),
+):
+    """Whether the questions of an exam are reserved, for whom, and who has opened them."""
+    exam = ctx.db.get(Exam, exam_id)
+    if exam is None:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    return templates.page(
+        ctx, "admin/reserved.html", nav="admin", exam=exam, holds=reserved.holds(exam),
+        over=reserved.is_over(ctx.db, exam), openings=reserved.openings(ctx.db, exam),
+        most=reserved.MOST_SHOWN,
+        numbers={eq.question_id: n for n, eq in enumerate(exam.questions, start=1)},
+    )
+
+
+@router.post("/exams/{exam_id}/release-questions")
+def release_questions(
+    exam_id: int,
+    ctx: PageContext = Depends(get_context),
+    admin: User = Depends(require_admin),
+):
+    """Give all questions of an exam that is over back to the question bank."""
+    exam = ctx.db.get(Exam, exam_id)
+    if exam is None:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    if reserved.holds(exam):
+        if not reserved.is_over(ctx.db, exam):
+            raise HTTPException(status_code=409, detail="reserved.not_over")
+        reserved.release(ctx.db, exam, admin, ctx.ip)
+    return redirect(ctx, f"/admin/exams/{exam.id}/reserved")
+
+
 @router.get("/exams/{exam_id}/analysis")
 def item_analysis(
     exam_id: int,
@@ -556,6 +605,8 @@ def item_analysis(
     if exam is None:
         raise HTTPException(status_code=404, detail="common.not_found")
     exam_stats = stats.stored_statistics(ctx.db, exam)
+    if reserved.holds(exam):
+        reserved.note(ctx.db, admin, "exam", exam.id, ctx.ip)
 
     rows = []
     for exam_question in sorted(exam.questions, key=lambda eq: eq.order):

@@ -70,6 +70,22 @@
 {% endmacro %}
 
 
+{% macro reserved_badge(t) %}
+<span class="badge badge-gold">{{ t('reserved.badge') }}</span>
+{% endmacro %}
+
+
+{# What students may know of a question already: `known` is a reserved.Known. #}
+{% macro known_before(known, t) %}
+<ul class="text-small" style="margin:6px 0 0;padding-left:18px;color:#8a5a00">
+  {% if known.practised %}<li>{{ t('reserved.known_practice', count=known.practised) }}</li>{% endif %}
+  {% if known.exams %}<li>{{ t('reserved.known_exams', titles=known.exams | join(', ')) }}</li>{% endif %}
+  {% if known.archive %}<li>{{ t('reserved.known_archive') }}</li>{% endif %}
+  {% if known.copies %}<li>{{ t('reserved.known_copies', numbers='#' ~ known.copies | join(', #')) }}</li>{% endif %}
+</ul>
+{% endmacro %}
+
+
 {% macro severity_badge(severity, t) %}
 {% set cls = {'info':'badge-outline','low':'badge-blue','medium':'badge-gold',
               'high':'badge-red','critical':'badge-red'} %}
@@ -164,5 +180,39 @@
   </figure>
   {% endfor %}
 </div>
+{% endif %}
+{% endmacro %}
+
+
+{# What is known about a flag: words where there are any, otherwise the plain numbers. #}
+{% macro flag_details(flag, t, other='') %}
+{% set d = flag.details or {} %}
+{% if flag.rule == 'same_answers' %}
+<div class="text-small" style="min-width:220px">
+  <div>{{ t('same.agree', same=d.same, common=d.common, expected=d.expected) }}</div>
+  <details style="margin-top:4px">
+    <summary>{{ t('same.more') }}</summary>
+    <ul style="margin:6px 0;padding-left:18px">
+      <li>{{ t('same.wrong', count=d.same_wrong) }}</li>
+      <li>{{ t('same.rare', count=d.rare) }}</li>
+      <li>{% if d.timed %}{{ t('same.timing', timed=d.timed, close=d.close) }}
+        {% if d.timed_other %}{{ t('same.timing_other', timed=d.timed_other, close=d.close_other) }}{% endif %}
+        {{ t('same.later', count=d.later) }}
+        {% else %}{{ t('same.no_timing') }}{% endif %}</li>
+      <li>{% if d.school %}{{ t('same.school') }}{% endif %}
+        {% if d.network %}{{ t('same.network') }}{% endif %}
+        {% if d.school or d.network %}{{ t('same.place_note') }}{% else %}{{ t('same.apart') }}{% endif %}</li>
+      <li>{{ t('same.score', score=d.score, limit=d.limit, sittings=d.sittings) }}</li>
+    </ul>
+    <p style="margin:6px 0"><b>{{ t('same.innocent') }}</b> {{ t('same.innocent_list') }}</p>
+    <p style="margin:6px 0">{{ t('same.not_a_finding') }}</p>
+  </details>
+  {% if other or d.other_attempt_id %}<a href="/admin/attempt/{{ other or d.other_attempt_id }}">{{ t('same.other') }}</a>{% endif %}
+</div>
+{% else %}
+<div class="text-small text-muted mono" style="overflow-wrap:anywhere">
+  {% for key, value in d.items() %}{{ key }}={{ value }} {% endfor %}
+</div>
+{% if flag.rule == 'answer_similarity' %}<div class="text-small">{{ t('same.old_check') }}</div>{% endif %}
 {% endif %}
 {% endmacro %}

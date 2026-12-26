@@ -15,7 +15,7 @@
 
     <span class="text-small" style="opacity:.85">
       <b id="count-answered">{{ progress.answered }}</b>/<span id="count-total">{{ progress.total }}</span>
-      {{ t('survival.answered') | lower }}
+      <span class="count-word">{{ t('survival.answered') | lower }}</span>
     </span>
 
     <span class="timer" id="timer" role="timer" aria-live="off"
@@ -25,12 +25,14 @@
       {{ t('survival.submit') }}
     </button>
   </div>
+  <div class="offline-note" id="offline-note" role="status" hidden></div>
 </div>
 {% endblock %}
 
 {% block content %}
 <div class="wrap page" id="exam-root"
      data-attempt-id="{{ attempt.id }}"
+     data-user-id="{{ user.id }}"
      data-remaining="{{ seconds_remaining }}"
      data-elapsed-ms="{{ elapsed_ms }}"
      data-detail="{{ '1' if keeps_detail else '0' }}"
@@ -40,6 +42,13 @@
         "save_failed": t("survival.save_failed"),
         "signed_out": t("survival.signed_out"),
         "time_up": t("survival.time_up"),
+        "restored": t("survival.restored", list="{list}"),
+        "kept_newer": t("survival.kept_newer", list="{list}"),
+        "offline_kept": t("survival.offline_kept"),
+        "offline_unsafe": t("survival.offline_unsafe"),
+        "submitting": t("survival.submitting"),
+        "submit_waiting": t("survival.submit_waiting"),
+        "submit_late": t("survival.submit_late"),
         "time_warning_900": "15 " ~ t("common.minutes"),
         "time_warning_300": "5 " ~ t("common.minutes"),
         "time_warning_60": "1 " ~ t("common.minutes")
@@ -69,13 +78,8 @@
         </div>
       </div>
 
-      <form method="post" action="/survival/attempt/{{ attempt.id }}/submit" id="submit-form"
-            style="margin-top:16px">
-        <input type="hidden" name="payload" value="">
-        <button class="btn btn-success btn-block" type="button" onclick="document.getElementById('submit-btn').click()">
-          {{ t('survival.submit') }}
-        </button>
-      </form>
+      <button class="btn btn-success btn-block" type="button" style="margin-top:16px"
+              onclick="document.getElementById('submit-btn').click()">{{ t('survival.submit') }}</button>
 
       <p class="text-small text-muted" style="margin-top:12px">
         <span class="kbd">←</span> <span class="kbd">→</span> {{ t('survival.next') | lower }}
@@ -107,11 +111,24 @@
     </div>
   </div>
 </div>
+
+<div class="modal-backdrop" id="submit-wait" hidden>
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="submit-wait-title"
+       aria-describedby="submit-wait-text">
+    <h2 id="submit-wait-title"></h2>
+    <p id="submit-wait-text" role="status"></p>
+    <div class="modal-actions">
+      <button class="btn btn-outline" type="button" id="submit-back" hidden>{{ t('survival.submit_back') }}</button>
+      <button class="btn btn-success" type="button" id="submit-retry" hidden>{{ t('survival.submit_retry') }}</button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script type="application/json" id="exam-data">{{ data | tojson }}</script>
 {# exam.js first: it only defines the player, which exam-paper.js starts. #}
+<script src="{{ asset('static/js/exam-store.js') }}" defer></script>
 <script src="{{ asset('static/js/exam.js') }}" defer></script>
 <script src="{{ asset('static/js/exam-paper.js') }}" defer></script>
 {% endblock %}

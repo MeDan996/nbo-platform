@@ -58,8 +58,9 @@ Found by reading and testing the code, and more urgent than speed:
 ## Order
 
 1. **Done 24 Dec:** the repair for lost answers and the new measurement are in production.
-2. **Start now, in parallel:** the four decisions (#56 to #59), the rest of #75, and
-   #67 (several copies), because #66 waits for the decision #57. #60 to #65 are done.
+2. **Start now, in parallel:** the four decisions (#56 to #59), and
+   #67 (several copies), because #66 waits for the decision #57. #60 to #65, #69 and #75 are done, #84 waits
+   for the owner's word. #70 and #68 come before the large load test.
 3. **Before round 1:** everything marked "Round 1" below, ending with the two rehearsals
    (#78). Round 1 goes ahead only if the rehearsals pass.
 4. **Between rounds 1 and 2:** the flags run quietly on round 1 and their limits are set

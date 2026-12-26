@@ -17,7 +17,7 @@ from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus
 from app.models.exam import Exam
 from app.models.security import CheatFlag
 from app.responses import redirect
-from app.services import anticheat, exam_engine, marking, paper, saving, stats, telemetry
+from app.services import anticheat, exam_engine, marking, paper, reserved, saving, stats, telemetry
 from app.services.auth import client_ip, read_session, require_user
 from app.services.exam_engine import ExamEngineError
 from app.templating import PageContext, get_context, templates
@@ -48,6 +48,12 @@ def _own_attempt(ctx: PageContext, attempt: Attempt) -> None:
     """An admin may open someone's sitting, but must not add to its record."""
     if ctx.user is None or ctx.user.id != attempt.user_id:
         raise HTTPException(status_code=403, detail="common.forbidden")
+
+
+def _note_reading(ctx: PageContext, attempt: Attempt) -> None:
+    """An admin reads the questions in somebody else's sitting."""
+    if attempt.user_id != ctx.user.id and reserved.holds(attempt.exam):
+        reserved.note(ctx.db, ctx.user, "exam", attempt.exam_id, ctx.ip)
 
 
 # --------------------------------------------------------------------------- #
@@ -179,6 +185,9 @@ def player(attempt_id: int, ctx: PageContext = Depends(get_context)):
                 "response": given[entry["eq"]].response or {},
                 "flagged": given[entry["eq"]].flagged_for_review,
                 "seconds": given[entry["eq"]].seconds_spent,
+                # Which change of the answer this is, see static/js/exam-store.js.
+                "page": given[entry["eq"]].save_page,
+                "seq": given[entry["eq"]].save_seq,
             }
             for entry in attempt.question_order or []
             if entry["eq"] in given
@@ -209,6 +218,7 @@ def questions(request: Request, attempt_id: int, ctx: PageContext = Depends(get_
     attempt = _get_attempt(ctx, attempt_id)
     if attempt.status is not AttemptStatus.IN_PROGRESS:
         raise HTTPException(status_code=409, detail="attempt_not_live")
+    _note_reading(ctx, attempt)
     body = paper.questions(ctx.db, attempt.exam, ctx.locale)
     headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
     if "gzip" in request.headers.get("accept-encoding", ""):
@@ -341,43 +351,42 @@ def state(attempt_id: int, ctx: PageContext = Depends(get_context)):
 
 @router.post("/attempt/{attempt_id}/submit")
 def submit(
-    attempt_id: int, ctx: PageContext = Depends(get_context), payload: str = Form(default="")
+    request: Request, attempt_id: int, ctx: PageContext = Depends(get_context),
+    payload: str = Form(default=""),
 ):
-    """Finish the sitting. The form also carries whatever the player had not sent yet."""
+    """Finish the sitting, with whatever the page had not sent yet. A repeat changes nothing.
+
+    The exam page asks for JSON, because it repeats this until it hears an answer.
+    """
+    if payload:
+        _save_unsent(request, ctx, attempt_id, payload)
     attempt = _get_attempt(ctx, attempt_id)
     _own_attempt(ctx, attempt)
-    if payload:
-        _save_unsent(ctx, attempt, payload)
     exam_engine.submit_attempt(ctx.db, attempt, auto=False, ip=ctx.ip)
     response = redirect(ctx, f"/survival/attempt/{attempt.id}/result")  # commits
     marking.wake()
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"redirect": response.headers["location"]})
     return response
 
 
-def _save_unsent(ctx: PageContext, attempt: Attempt, payload: str) -> None:
+def _save_unsent(request: Request, ctx: PageContext, attempt_id: int, payload: str) -> None:
+    """In the same way as during the exam: after the end of the time nothing is accepted."""
     try:
         unsent = json.loads(payload)
     except ValueError:
         return
     if not isinstance(unsent, dict):
         return
-    answers = unsent.get("answers")
-    for item in (answers if isinstance(answers, list) else [])[: len(attempt.answers)]:
-        if not isinstance(item, dict) or not isinstance(item.get("response"), dict):
-            continue
-        try:
-            exam_engine.save_answer(
-                ctx.db,
-                attempt,
-                exam_question_id=int(item.get("exam_question_id")),
-                response=item["response"],
-                seconds_spent=item.get("seconds_spent"),
-                flagged=item.get("flagged"),
-                ip=ctx.ip,
-            )
-        except (ExamEngineError, TypeError, ValueError, OverflowError):
-            continue  # too late, or not a question on this paper
-    telemetry.record_batch(ctx.db, attempt, unsent.get("events"), ctx.ip)
+    token = request.cookies.get(settings.session_cookie)
+    try:
+        saving.save(
+            ctx.db, attempt_id, read_session(token) if token else None,
+            unsent.get("answers"), unsent.get("events"), ctx.ip,
+            most=1000,  # a whole paper, if there was no connection all the time
+        )
+    except saving.NotYours as refusal:
+        raise HTTPException(status_code=refusal.status, detail="common.forbidden")
 
 
 # --------------------------------------------------------------------------- #
@@ -391,12 +400,14 @@ def result(attempt_id: int, ctx: PageContext = Depends(get_context)):
     if attempt.status is AttemptStatus.IN_PROGRESS:
         return redirect(ctx, f"/survival/attempt/{attempt.id}")
 
-    released = exam.results_released() or (ctx.user and ctx.user.is_staff)
+    # Before the students see the answers, only the people who work on the exam do.
+    released = exam.results_released() or reserved.works_on(ctx.db, ctx.user, exam)
     if not released:
         return templates.page(
             ctx, "survival/result_pending.html", nav="survival", attempt=attempt, exam=exam
         )
 
+    _note_reading(ctx, attempt)
     exam_engine.mark_attempt(ctx.db, attempt)  # if the background has not come to it yet
     questions = paper.reviewed(ctx.db, exam, ctx.locale)
     review = []

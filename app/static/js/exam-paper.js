@@ -3,8 +3,8 @@
  *
  * The server prepares the questions once and gives every student who has started the same.
  * What differs between students is put in here: their order, their numbers, their saved
- * answers. If the questions do not come, they are asked for again and again: nobody may lose
- * an exam to a bad connection.
+ * answers. The questions are never stored on the device. If they do not come, they are asked
+ * for again and again: nobody may lose an exam to a bad connection.
  */
 (function () {
   "use strict";
@@ -65,9 +65,9 @@
       input.checked = given[input.dataset.statementId] === true;
     });
     var number = card.querySelector("[data-numeric]");
-    if (number && given.value !== null && given.value !== undefined) number.value = given.value;
+    if (number) number.value = given.value !== null && given.value !== undefined ? given.value : "";
     var text = card.querySelector("[data-text]");
-    if (text && given.text) text.value = given.text;
+    if (text) text.value = given.text || "";
   }
 
   function build(paper) {
@@ -113,6 +113,6 @@
     clearTimeout(slow);
     build(paper);
     document.getElementById("exam-loading").remove();
-    window.NBO_EXAM(openedAt);
+    window.NBO_EXAM(openedAt, data, fill);
   });
 })();

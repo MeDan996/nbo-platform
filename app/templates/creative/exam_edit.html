@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import practice_badge, empty_state %}
+{% from "_macros.html" import practice_badge, status_badge, known_before, empty_state %}
 {% block title %}{{ exam.title }}{% endblock %}
 {% block content %}
 <div class="wrap page">
@@ -10,20 +10,28 @@
       <div class="row row-wrap" style="gap:6px">
         <span class="badge badge-outline mono">{{ exam.slug }}</span>
         <span class="badge badge-outline">{{ exam.status }}</span>
+        {% if holds %}<span class="badge badge-gold">{{ t('reserved.exam_badge') }}</span>{% endif %}
         {% if exam.is_rated %}<span class="badge badge-purple">{{ t('survival.rated') }}</span>{% endif %}
       </div>
     </div>
     <div class="row row-wrap">
+      {% if user.is_admin and exam.mode != 'practice' %}
+      <a class="btn btn-outline" href="/admin/exams/{{ exam.id }}/reserved">{{ t('reserved.link') }}</a>
+      {% endif %}
       <a class="btn btn-outline" href="/survival/{{ exam.slug }}">{{ t('creative.preview') }}</a>
+      {% if can_change %}
       <form method="post" action="/creative/exams/{{ exam.id }}/publish" class="inline-form">
         <button class="btn btn-success" type="submit"
                 {{ 'disabled' if not exam.questions }}>{{ t('creative.publish') }}</button>
       </form>
       <button class="btn btn-primary" form="exam-form" type="submit">{{ t('common.save') }}</button>
+      {% endif %}
     </div>
   </div>
 
   {% if request.query_params.get('saved') %}<div class="flash flash-success">{{ t('common.save') }} ✓</div>{% endif %}
+  {% if request.query_params.get('notice') == 'not_approved' %}<div class="flash flash-warn">{{ t('reserved.not_approved') }}</div>{% endif %}
+  {% if not can_change %}<div class="flash flash-info">{{ t('reserved.read_only') }}</div>{% endif %}
 
   <form method="post" action="/creative/exams/{{ exam.id }}" id="exam-form">
   <div class="grid grid-sidebar">
@@ -51,6 +59,17 @@
             <span class="text-muted text-small">({{ exam.questions | length }} ·
               {{ exam.total_points | points }} {{ t('survival.points') | lower }})</span></h2>
         </div>
+        {% set added = request.query_params.get('added') | int(0) %}
+        {% if holds %}
+        <p class="text-small text-muted">{{ t('reserved.exam_about') }}</p>
+        {% endif %}
+        {% if request.query_params.get('taken') or added in known %}
+        <div class="flash flash-warn" role="status">
+          {{ t('reserved.added_warning', number=added) }}
+          {% if request.query_params.get('taken') %}{{ t('reserved.taken_out') }}{% endif %}
+          {% if added in known %}{{ known_before(known[added], t) }}{% endif %}
+        </div>
+        {% endif %}
         {% if exam.questions %}
         <div class="table-wrap">
           <table class="data">
@@ -60,13 +79,21 @@
             {% for eq in exam.questions %}
               <tr>
                 <td>{{ loop.index }}</td>
+                {% if eq.question_id in visible %}
                 <td><a href="/creative/questions/{{ eq.question_id }}">
-                  {{ (eq.question.tr(locale).stem if eq.question.tr(locale) else '') | excerpt(90) }}</a> {{ practice_badge(eq.question, t) }}</td>
+                  {{ (eq.question.tr(locale).stem if eq.question.tr(locale) else '') | excerpt(90) or '#' ~ eq.question_id }}</a> {{ practice_badge(eq.question, t) }}
+                  {% if eq.question.status != 'approved' %}{{ status_badge(eq.question.status, t) }}{% endif %}
+                  {% if eq.question_id in known %}{{ known_before(known[eq.question_id], t) }}{% endif %}</td>
                 <td class="text-small">{{ eq.question.topic.name(locale) if eq.question.topic else '—' }}</td>
+                {% else %}
+                <td class="text-muted">{{ t('reserved.hidden_row') }}</td><td>—</td>
+                {% endif %}
                 <td class="num">{{ eq.points | points }}</td>
                 <td class="text-right">
+                  {% if can_change %}
                   <button class="btn btn-sm btn-ghost" type="submit" formnovalidate
                           formaction="/creative/exams/{{ exam.id }}/questions/{{ eq.id }}/remove">×</button>
+                  {% endif %}
                 </td>
               </tr>
             {% endfor %}
@@ -116,7 +143,7 @@
 
       <div class="card">
         <h3 style="font-size:16px">{{ t('admin.integrity') }}</h3>
-        {% for key, label in [('detect_collusion', t('rule.answer_similarity')),
+        {% for key, label in [('detect_collusion', t('rule.same_answers')),
                               ('track_focus_loss', t('rule.excessive_focus_loss')),
                               ('block_copy_paste', t('rule.paste_detected')),
                               ('require_fullscreen', t('rule.fullscreen_exit'))] %}
@@ -137,16 +164,20 @@
   </div>
   </form>
 
+  {% if can_change %}
   <div class="card" style="margin-top:18px">
     <h2 style="font-size:18px">{{ t('creative.add_questions') }}</h2>
+    {% if exam.mode != 'practice' %}<p class="text-small text-muted">{{ t('reserved.add_hint') }}</p>{% endif %}
     <div class="table-wrap" style="max-height:440px;overflow-y:auto">
       <table class="data">
         <tbody>
         {% for question in available %}
           <tr>
             <td><a href="/creative/questions/{{ question.id }}">
-              {{ (question.tr(locale).stem if question.tr(locale) else '') | excerpt(100) }}</a>
+              {{ (question.tr(locale).stem if question.tr(locale) else '') | excerpt(100) or '#' ~ question.id }}</a>
               {% if question.is_official_ibo %}<span class="badge badge-purple">IBO</span>{% endif %}
+              {% if question.archive_question_id %}<span class="badge badge-purple">{{ t('archive.title') }}</span>{% endif %}
+              {% if question.status != 'approved' %}{{ status_badge(question.status, t) }}{% endif %}
               {{ practice_badge(question, t) }}</td>
             <td class="text-small">{{ question.topic.name(locale) if question.topic else '—' }}</td>
             <td class="text-small">{{ t('difficulty.' ~ question.difficulty) }}</td>
@@ -166,5 +197,44 @@
       </table>
     </div>
   </div>
+  {% endif %}
+
+  {% if can_change and exam.mode != 'practice' %}
+  <div class="card" id="people" style="margin-top:18px">
+    <h2 style="font-size:18px">{{ t('reserved.people') }}</h2>
+    <p class="text-small text-muted">{{ t('reserved.people_about') }}</p>
+    <ul style="list-style:none;padding:0;margin:0 0 14px">
+      <li class="row" style="padding:6px 0"><span class="grow">{{ exam.owner.full_name if exam.owner else '—' }}
+        <span class="text-small text-muted">{{ t('reserved.creator') }}</span></span></li>
+      {% for helper in exam.helpers %}
+      <li class="row" style="padding:6px 0;border-top:1px solid var(--line)">
+        <span class="grow">{{ helper.user.full_name }}
+          <span class="text-small text-muted">@{{ helper.user.username }} · {{ t('role.' ~ helper.user.role) }}</span></span>
+        {% if names_people %}
+        <form method="post" action="/creative/exams/{{ exam.id }}/people">
+          <input type="hidden" name="user_id" value="{{ helper.user_id }}">
+          <button class="btn btn-sm btn-ghost" name="action" value="remove"
+                  aria-label="{{ t('reserved.remove_person', name=helper.user.full_name) }}">×</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if names_people and staff %}
+    <form method="post" action="/creative/exams/{{ exam.id }}/people" class="row row-wrap" style="align-items:flex-end">
+      <div class="field grow" style="margin:0;min-width:220px">
+        <label for="person">{{ t('reserved.add_person') }}</label>
+        <select id="person" name="user_id" required>
+          <option value="">—</option>
+          {% for person in staff %}
+          <option value="{{ person.id }}">{{ person.full_name }} (@{{ person.username }}, {{ t('role.' ~ person.role) }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-outline" name="action" value="add">{{ t('reserved.add') }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

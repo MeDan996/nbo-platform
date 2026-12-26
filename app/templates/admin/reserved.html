@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
+{% block title %}{{ exam.title }}: {{ t('reserved.link') }}{% endblock %}
+{% block content %}
+<div class="wrap page">
+  <a class="text-small" href="/creative/exams/{{ exam.id }}">← {{ exam.title }}</a>
+  <h1 style="margin:12px 0 18px">{{ t('reserved.link') }}</h1>
+
+  <div class="card">
+    {% if not holds %}
+      {% if exam.questions_released_at %}
+      <p style="margin:0">{{ t('reserved.released') }} <b>{{ exam.questions_released_at | localtime }}</b></p>
+      {% else %}
+      <p style="margin:0">{{ t('reserved.none_held') }}</p>
+      {% endif %}
+    {% else %}
+      <p>{{ t('reserved.state', count=exam.question_count) }}</p>
+      <p class="text-small text-muted">{{ t('reserved.release_about') }}</p>
+      {% if over %}
+      <form method="post" action="/admin/exams/{{ exam.id }}/release-questions"
+            data-confirm="{{ t('reserved.release_confirm') }}" onsubmit="return confirm(this.dataset.confirm)">
+        <button class="btn btn-primary" type="submit">{{ t('reserved.release') }}</button>
+      </form>
+      {% else %}
+      <button class="btn btn-primary" type="button" disabled>{{ t('reserved.release') }}</button>
+      <p class="text-small" style="margin:8px 0 0">{{ t('reserved.not_over') }}</p>
+      {% endif %}
+    {% endif %}
+  </div>
+
+  <div class="card card-flush" style="margin-top:18px">
+    <div class="card-head"><h2 style="font-size:18px">{{ t('reserved.openings') }}</h2></div>
+    <p class="text-small text-muted" style="padding:12px 20px 0">{{ t('reserved.openings_about') }}</p>
+    {% if openings %}
+    <div class="table-wrap">
+      <table class="data">
+        <tbody>
+        {% for row in openings %}
+          <tr>
+            <td class="text-small nowrap">{{ row.created_at | localtime }}</td>
+            <td>{{ row.actor.full_name if row.actor else '—' }}
+              {% if row.actor %}<div class="text-small text-muted">@{{ row.actor.username }} · {{ t('role.' ~ row.actor.role) }}</div>{% endif %}</td>
+            <td>{% if row.entity_type == 'exam' %}{{ t('reserved.whole_paper') }}
+              {% else %}<a href="/creative/questions/{{ row.entity_id }}">{{ t('reserved.question_number', number=numbers[row.entity_id]) }}</a>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if openings | length == most %}<p class="text-small text-muted" style="padding:0 20px 12px">{{ t('reserved.latest_only', count=most) }}</p>{% endif %}
+    {% else %}{{ empty_state(t('common.empty')) }}{% endif %}
+  </div>
+</div>
+{% endblock %}
