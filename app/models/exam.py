@@ -87,6 +87,10 @@ class Exam(Base):
     allowed_school_ids: Mapped[list] = mapped_column(JSON, default=list)
     registration_required: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # In which languages the paper has to be complete, for example ["ru", "ky"]. Empty: in all of
+    # them. See services/readiness.py.
+    languages: Mapped[list | None] = mapped_column(JSON)
+
     # When an admin gave the questions of this exam back to the question bank. Until then they
     # are reserved for it: see services/reserved.py.
     questions_released_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
@@ -100,7 +104,7 @@ class Exam(Base):
     questions: Mapped[list["ExamQuestion"]] = relationship(
         back_populates="exam",
         cascade="all, delete-orphan",
-        order_by="ExamQuestion.order",
+        order_by="(ExamQuestion.order, ExamQuestion.id)",  # as on the paper: orders can be equal
     )
     attempts: Mapped[list["Attempt"]] = relationship(
         back_populates="exam", cascade="all, delete-orphan"

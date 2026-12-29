@@ -5,6 +5,7 @@
 {# The exam shell replaces the site header: nothing should tempt a participant
    to navigate away mid-sitting. #}
 {% block header %}
+{% if preview %}<div class="preview-note" role="note">{{ t('preview.note') }}</div>{% endif %}
 <div class="exam-bar">
   <div class="wrap">
     <span class="exam-title grow">{{ exam.localized_title(locale) }}</span>
@@ -37,6 +38,7 @@
      data-remaining="{{ seconds_remaining }}"
      data-elapsed-ms="{{ elapsed_ms }}"
      data-detail="{{ '1' if keeps_detail else '0' }}"
+     {% if preview %}data-preview-submitted="{{ t('preview.submitted') }}"{% endif %}
      data-strings='{{ {
         "saving": t("survival.saving"),
         "saved": t("survival.saved"),
@@ -92,7 +94,7 @@
   </div>
 </div>
 
-{% if exam.policy('require_fullscreen') %}
+{% if exam.policy('require_fullscreen') and not preview %}
 <div class="modal-backdrop" id="fullscreen-gate" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fullscreen-title">
     <h2 id="fullscreen-title">{{ t('survival.fullscreen_title') }}</h2>
@@ -133,6 +135,7 @@
 <script type="application/json" id="exam-data">{{ data | tojson }}</script>
 {# exam.js first: it only defines the player, which exam-paper.js starts. #}
 <script src="{{ asset('static/js/exam-store.js') }}" defer></script>
+{% if preview %}<script src="{{ asset('static/js/preview.js') }}" defer></script>{% endif %}
 <script src="{{ asset('static/js/exam.js') }}" defer></script>
 <script src="{{ asset('static/js/exam-paper.js') }}" defer></script>
 {% endblock %}

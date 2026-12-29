@@ -42,7 +42,9 @@ from app.models.media import MediaFile
 from app.models.security import AuditLog
 from app.models.user import User
 from app.responses import redirect
-from app.services import control, figure_edit, llm, paper, practice_pool, reserved, translation
+from app.services import (
+    control, figure_edit, llm, paper, practice_pool, readiness, reserved, translation,
+)
 from app.services.auth import require_author, require_reviewer
 from app.services.scoring import default_curve, expected_guessing_score, resolve_curve
 from app.services.slugs import unique_exam_slug
@@ -881,54 +883,37 @@ def validate_question(question: Question) -> list[str]:
 
 def language_problems(question: Question, locale: str) -> list[str]:
     """What is still missing from one language version."""
-    problems: list[str] = []
-    tr = {t.locale: t for t in question.translations}.get(locale)
-    if tr is None or not (tr.stem or "").strip():
-        problems.append(f"Question text is empty in {locale}.")
-    if QuestionType(question.question_type) in (
-        QuestionType.TF_BLOCK, QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI
-    ):
-        for statement in question.statements:
-            st = {t.locale: t for t in statement.translations}.get(locale)
-            if st is None or not (st.text or "").strip():
-                problems.append(f"Statement {statement.label} has no text in {locale}.")
-    return problems
+    stem, labels = readiness.missing_texts(question, locale)
+    problems = [f"Question text is empty in {locale}."] if stem else []
+    return problems + [f"Statement {label} has no text in {locale}." for label in labels]
 
 
 def question_warnings(question: Question) -> list[str]:
     """Things worth a second look that do not stop submission or approval."""
-    if QuestionType(question.question_type) is not QuestionType.TF_BLOCK:
-        return []
-    truths = sum(1 for s in question.statements if s.is_true)
-    if any(s.needs_answer for s in question.statements):
-        return []
-    if len(question.statements) > 2 and truths in (0, len(question.statements)):
+    if readiness.same_answers(question):
         return ["Every statement has the same answer, which makes the block guessable."]
     return []
 
 
+# In words for the author. `readiness.key_problems` decides what is wrong with a key.
+KEY_PROBLEMS = {
+    "few_statements": "At least two statements are required.",
+    "no_answer": "Statement {labels} has no answer. Choose True or False.",
+    "one_right": "A single-answer question needs exactly one correct option (found {count}).",
+    "no_right": "A multiple-answer question needs at least one correct option.",
+    "no_value": "A numeric question needs an expected value.",
+    "bad_tolerance": "The tolerance of a numeric question must be a number, zero or more.",
+    "no_accept": "A short-answer question needs at least one accepted answer.",
+}
+
+
 def question_problems(question: Question) -> list[str]:
     """Blocking problems that do not depend on the language."""
-    problems: list[str] = []
-    qtype = QuestionType(question.question_type)
-    if qtype in (QuestionType.TF_BLOCK, QuestionType.MCQ_SINGLE, QuestionType.MCQ_MULTI):
-        if len(question.statements) < 2:
-            problems.append("At least two statements are required.")
-        for statement in question.statements:
-            if statement.needs_answer:
-                problems.append(f"Statement {statement.label} has no answer. Choose True or False.")
-        if qtype is QuestionType.MCQ_SINGLE:
-            correct = sum(1 for s in question.statements if s.is_true)
-            if correct != 1:
-                problems.append(
-                    f"A single-answer question needs exactly one correct option (found {correct})."
-                )
-    elif qtype is QuestionType.NUMERIC:
-        if not (question.answer_spec or {}).get("value"):
-            problems.append("A numeric question needs an expected value.")
-    elif qtype is QuestionType.SHORT_TEXT:
-        if not (question.answer_spec or {}).get("accept"):
-            problems.append("A short-answer question needs at least one accepted answer.")
+    problems = [
+        KEY_PROBLEMS[kind].format(**{**values, "labels": label})
+        for kind, values in readiness.key_problems(question)
+        for label in values.get("labels", "").split(", ")
+    ]
 
     if question.topic_id is None:
         problems.append("Pick a topic, or the question cannot appear in practice sets.")
@@ -1032,10 +1017,6 @@ def _exam_to_change(ctx: PageContext, exam_id: int) -> Exam:
     return exam
 
 
-def _not_approved(exam: Exam) -> bool:
-    return any(eq.question.status is not QuestionStatus.APPROVED for eq in exam.questions)
-
-
 @router.get("/exams")
 def exam_list(ctx: PageContext = Depends(get_context)):
     user = _staff(ctx)
@@ -1120,14 +1101,34 @@ def edit_exam(exam_id: int, ctx: PageContext = Depends(get_context)):
         topics=list(db.scalars(select(Topic).order_by(Topic.order, Topic.id))),
         modes=list(ExamMode),
         statuses=list(ExamStatus),
+        languages=readiness.languages(exam),
+        **_state_of_paper(ctx, exam, visible, can_change),
     )
+
+
+def _state_of_paper(ctx: PageContext, exam: Exam, visible: set[int], can_change: bool) -> dict:
+    """Whether the paper is ready, for those who can do something about it."""
+    refused = ctx.request.query_params.get("notice") == "not_ready"
+    if not can_change or (reserved.has_ended(exam) and not refused):
+        return {"report": None}
+    return {
+        "report": readiness.check(ctx.db, exam),
+        "refused": refused,
+        "live": exam.status in readiness.LIVE,
+        # The others may know which question it is, but cannot open it.
+        "may_edit": {
+            eq.question_id for eq in exam.questions
+            if eq.question_id in visible
+            and (ctx.user.can(Role.REVIEWER) or eq.question.author_id == ctx.user.id)
+        },
+    }
 
 
 @router.post("/exams/{exam_id}")
 async def save_exam(exam_id: int, request: Request, ctx: PageContext = Depends(get_context)):
     exam = _exam_to_change(ctx, exam_id)
     form = await request.form()
-    old_status = exam.status
+    old_status, old_mode = exam.status, exam.mode
 
     exam.title = (form.get("title") or exam.title).strip()[:300]
     exam.subtitle = (form.get("subtitle") or "").strip()[:300] or None
@@ -1142,10 +1143,10 @@ async def save_exam(exam_id: int, request: Request, ctx: PageContext = Depends(g
         raise HTTPException(status_code=409, detail="reserved.not_practice")
     exam.mode = mode
     exam.status = ExamStatus(form.get("status") or exam.status)
-    live = (ExamStatus.SCHEDULED, ExamStatus.OPEN)
-    notice = ""
-    if exam.status in live and old_status not in live and _not_approved(exam):
-        exam.status, notice = old_status, "&notice=not_approved"
+    if form.get("languages_shown"):
+        chosen = [loc for loc in settings.locales if loc in form.getlist("languages")]
+        # None at all would check nothing; all of them is the rule, also for a new language.
+        exam.languages = chosen if 0 < len(chosen) < len(settings.locales) else None
     try:
         exam.duration_minutes = max(1, min(1440, int(form.get("duration_minutes") or 195)))
         exam.max_attempts = max(1, min(20, int(form.get("max_attempts") or 1)))
@@ -1183,6 +1184,20 @@ async def save_exam(exam_id: int, request: Request, ctx: PageContext = Depends(g
     if str(form.get("policy__max_focus_losses", "")).isdigit():
         policy["max_focus_losses"] = max(0, min(100, int(form["policy__max_focus_losses"])))
     exam.anticheat_policy = policy
+
+    # Everything else is saved, but an exam that is not ready does not go to students. One that is
+    # with them already is never held up by this: its page shows what is wrong.
+    notice = ""
+    if exam.status in readiness.LIVE:
+        wanted, exam.status = exam.status, old_status
+        if old_status in readiness.LIVE:
+            if old_mode is ExamMode.PRACTICE and mode is not old_mode and readiness.check(ctx.db, exam).blocking:
+                raise HTTPException(status_code=409, detail="ready.practice_is_open")
+            exam.status = wanted
+        elif readiness.check(ctx.db, exam).blocking:
+            notice = "&notice=not_ready"
+        else:
+            exam.status = wanted
 
     reserved.paper_changed(ctx.db, exam, ctx.user, ctx.ip)
     control.set_latest_end(ctx.db, exam)
@@ -1284,10 +1299,8 @@ def name_person(
 def publish_exam(exam_id: int, ctx: PageContext = Depends(get_context)):
     exam = _exam_to_change(ctx, exam_id)
     user = ctx.user
-    if not exam.questions:
-        raise HTTPException(status_code=400, detail="exam_has_no_questions")
-    if _not_approved(exam):
-        return redirect(ctx, f"/creative/exams/{exam.id}?notice=not_approved")
+    if exam.status not in readiness.LIVE and readiness.check(ctx.db, exam).blocking:
+        return redirect(ctx, f"/creative/exams/{exam.id}?notice=not_ready")
     exam.status = ExamStatus.SCHEDULED if exam.opens_at else ExamStatus.OPEN
     ctx.db.add(
         AuditLog(
@@ -1295,7 +1308,8 @@ def publish_exam(exam_id: int, ctx: PageContext = Depends(get_context)):
             action="exam_published",
             entity_type="exam",
             entity_id=exam.id,
-            payload={"questions": len(exam.questions), "mode": exam.mode},
+            payload={"questions": len(exam.questions), "mode": exam.mode,
+                     "languages": readiness.languages(exam)},
             ip_address=ctx.ip,
         )
     )
@@ -1305,3 +1319,65 @@ def publish_exam(exam_id: int, ctx: PageContext = Depends(get_context)):
     for locale in settings.locales:  # so that the first students do not wait for it
         paper.questions(ctx.db, exam, locale)
     return redirect(ctx, f"/creative/exams/{exam.id}")
+
+
+# --------------------------------------------------------------------------- #
+# The paper as a student sees it
+# --------------------------------------------------------------------------- #
+def _exam_to_preview(ctx: PageContext, exam_id: int) -> Exam:
+    """Only for people who work on the exam. That somebody read the paper is recorded."""
+    exam = _exam_to_change(ctx, exam_id)
+    db, user = ctx.db, ctx.user
+    on_paper = [entry.question_id for entry in paper.outline(db, exam)]
+    # An exam that reserves nothing any more can hold questions that another one reserves.
+    seen = set(db.scalars(
+        select(Question.id).where(Question.id.in_(on_paper), reserved.visible_to(user))))
+    if seen != set(on_paper):
+        raise HTTPException(status_code=403, detail="ready.preview_hidden")
+    if not reserved.holds(exam):
+        for question_id in reserved.held(db, on_paper):
+            reserved.note(db, user, "question", question_id, ctx.ip)
+    elif on_paper:
+        reserved.note(db, user, "exam", exam.id, ctx.ip)
+    return exam
+
+
+@router.get("/exams/{exam_id}/preview")
+def preview_exam(exam_id: int, ctx: PageContext = Depends(get_context), paper_lang: str = ""):
+    """The frame around the preview: language, and the width of a phone or a computer."""
+    exam = _exam_to_preview(ctx, exam_id)
+    shown = paper_lang if paper_lang in settings.locales else ctx.locale
+    response = templates.page(ctx, "creative/exam_preview.html", nav="creative", exam=exam, shown=shown)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/exams/{exam_id}/preview/page")
+def preview_page(exam_id: int, ctx: PageContext = Depends(get_context)):
+    """The exam page of students with the paper on it. There is no sitting behind it, and
+    static/js/preview.js answers in place of the server, so nothing is sent or kept."""
+    exam = _exam_to_preview(ctx, exam_id)
+    order = [
+        # The order of the author, so that the numbers are those of the list of problems.
+        {"eq": e.eq, "statements": [s for s, _ in e.statements], "response": {}, "flagged": False,
+         "seconds": 0, "page": None, "seq": 0}
+        for e in paper.outline(ctx.db, exam)
+    ]
+    response = templates.page(
+        ctx, "survival/player.html", nav="", body_class="exam-mode", exam=exam, preview=True,
+        attempt={"id": "preview"}, elapsed_ms=0, keeps_detail=False,
+        progress={"answered": 0, "total": len(order)},
+        seconds_remaining=max(60, int(exam.full_time.total_seconds())),
+        data={"paper": f"/creative/exams/{exam.id}/preview/paper?lang={ctx.locale}",
+              "extra": 0, "notices": [], "order": order},
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/exams/{exam_id}/preview/paper")
+def preview_questions(exam_id: int, ctx: PageContext = Depends(get_context)):
+    """What students get during the exam, so without the right answers. Made anew each time: a
+    correction has to be seen at once."""
+    exam = _exam_to_preview(ctx, exam_id)
+    return JSONResponse(paper.shown(ctx.db, exam, ctx.locale), headers={"Cache-Control": "no-store"})
