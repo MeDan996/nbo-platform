@@ -30,7 +30,10 @@ feature branch  ──►  dev  ──(tests + manual check on the dev site)─�
 4. **Promote to production** only when it works: merge `dev` into `master`
    (a pull request is best, so there is a record). Railway deploys production.
 5. If production misbehaves, revert the merge on `master`, or redeploy the
-   previous deployment from the Railway dashboard.
+   previous deployment from the Railway dashboard. If the release had a database
+   migration, the previous version does not start by default, because it does not
+   know the newer database: set `NBO_MIGRATE_ON_START=false` first. Versions from
+   before issue #67 do not know that setting and cannot be brought back that way.
 
 Rules of thumb:
 
@@ -63,6 +66,9 @@ Both environments use the same variables. These differ:
 | `NBO_SECRET_KEY` | its own random value | a different random value |
 | `NBO_ENV_LABEL` | not set | `dev` (shows the banner and sets `noindex`) |
 | `NBO_DATABASE_URL` | `${{Postgres.DATABASE_URL}}` | `${{Postgres.DATABASE_URL}}` (resolves to the dev database) |
+
+Several copies of the site for a large exam, and a service for background work:
+[SCALING.md](SCALING.md).
 
 ### Image models
 

@@ -1,8 +1,9 @@
 """The background work of an import.
 
-Each request to the model is a row in `import_tasks`. A few threads in the web
-process take waiting rows one at a time, so a job continues where it was after a
-deployment, and two copies of the site never do the same work twice.
+Each request to the model is a row in `import_tasks`. A few threads in the process that
+does the background work (app/services/background.py) take waiting rows one at a time, so a
+job continues where it was after a deployment, and two copies of the site never do the same
+work twice.
 
 A task is taken by setting `lease_until`. Whoever holds the lease stores the
 result; if the process dies, the lease runs out and the task is taken again.
@@ -39,6 +40,7 @@ _IDLE_SECONDS = 5.0
 
 _wake = threading.Event()
 _stop = threading.Event()
+_held: dict[int, object] = {}  # the tasks this process is working on, and their leases
 
 
 # --------------------------------------------------------------------------- #
@@ -60,8 +62,27 @@ def stop() -> None:
     _wake.set()
 
 
+def give_back(session_factory) -> None:
+    """The process ends: let another one have the tasks now, and not when the lease runs out.
+    A reply that still comes is thrown away, because the lease is not ours any more."""
+    held = dict(_held)
+    if not held:
+        return
+    with session_factory() as db:
+        for task_id, lease in held.items():
+            db.execute(
+                update(ImportTask)
+                .where(ImportTask.id == task_id, ImportTask.lease_until == lease,
+                       ImportTask.status == TaskStatus.RUNNING)
+                .values(status=TaskStatus.WAITING, lease_until=None, attempts=ImportTask.attempts - 1)
+                .execution_options(synchronize_session=False)
+            )
+        db.commit()
+
+
 def wake() -> None:
-    """There is new work: do not wait for the next look."""
+    """There is new work: do not wait for the next look. Another process finds it by itself
+    within some seconds."""
     _wake.set()
 
 
@@ -86,8 +107,14 @@ def run_one(session_factory) -> bool:
         taken = _take(db)
     if taken is None:
         return False
-    task_id, lease = taken
+    _held[taken[0]] = taken[1]
+    try:
+        return _do(session_factory, *taken)
+    finally:
+        _held.pop(taken[0], None)
 
+
+def _do(session_factory, task_id: int, lease) -> bool:
     result, error = None, None
     try:
         with session_factory() as db:

@@ -21,6 +21,7 @@
 
 ## Before and at the start
 
+- More than about 500 students: run several copies of the site, see [SCALING.md](SCALING.md).
 - Set the opening time, the closing time (opening plus duration) and "Spread the starts over": 60
   seconds for a large round, 0 for a small group.
 - Ask students to **sign in the evening before or at least an hour early**: a sign-in lasts 24
@@ -53,6 +54,7 @@ after 15 minutes at the earliest.
 | Slow | 10% or more took longer than a second |
 | No contact | 20% or more of all writing students, at least 10 |
 | No contact with a school | 60% or more of its students, if at least 5 are writing |
+| Background service | It has not been heard of for 4 minutes. Answers are safe, but nothing is marked or closed |
 
 These limits are guesses until the rehearsals (#78). If the whole site is down it cannot send
 anything: that needs a check from outside (#71).

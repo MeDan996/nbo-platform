@@ -481,6 +481,7 @@
   "live.alert.school": "{school}: no contact with {count} of {of} students.",
   "live.alert.silent": "No contact with {count} of {of} students who are writing.",
   "live.alert.slow": "The site is slow: {count} of {of} saves took longer than 1 second.",
+  "live.alert.worker": "The background service is not running: exams are not being marked or closed.",
   "live.alerts": "Alerts",
   "live.announce": "Show to students",
   "live.announce_confirm": "Show this to everyone who is writing?",

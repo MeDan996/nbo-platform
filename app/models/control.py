@@ -62,7 +62,7 @@ class SiteMinute(Base):
 
     minute: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
     worker: Mapped[str] = mapped_column(String(12))
-    kind: Mapped[str] = mapped_column(String(10))  # "save" or "page"
+    kind: Mapped[str] = mapped_column(String(10))  # "save", "page", or "worker": a sign of life
     requests: Mapped[int] = mapped_column(Integer, default=0)
     errors: Mapped[int] = mapped_column(Integer, default=0)
     refused: Mapped[int] = mapped_column(Integer, default=0)  # the site was full
@@ -78,7 +78,7 @@ class ExamAlert(Base):
     __table_args__ = (UniqueConstraint("exam_id", "kind", "period", name="uq_exam_alert"),)
 
     exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(40))  # slow, errors, silent, school:<id>
+    kind: Mapped[str] = mapped_column(String(40))  # slow, errors, silent, worker, school:<id>
     period: Mapped[int] = mapped_column(Integer)
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     # Empty if it could not be sent to a phone, or nobody has set that up.

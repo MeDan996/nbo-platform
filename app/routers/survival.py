@@ -253,7 +253,8 @@ def questions(request: Request, attempt_id: int, ctx: PageContext = Depends(get_
     if attempt.status is not AttemptStatus.IN_PROGRESS:
         raise HTTPException(status_code=409, detail="attempt_not_live")
     _note_reading(ctx, attempt)
-    body = paper.questions(ctx.db, attempt.exam, ctx.locale)
+    body = paper.questions(
+        ctx.db, attempt.exam, ctx.locale, [entry["eq"] for entry in attempt.question_order or []])
     headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
     if "gzip" in request.headers.get("accept-encoding", ""):
         headers["Content-Encoding"] = "gzip"

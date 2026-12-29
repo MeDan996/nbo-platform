@@ -16,8 +16,7 @@ def test_banner_and_noindex_when_labelled(client, monkeypatch):
 
 def test_bootstrap_admin_uses_configured_name(db, monkeypatch):
     from app.config import settings as s
-    from app.db import SessionLocal
-    import app.main as main
+    import app.release as release
     from app.models.user import User
 
     # Run the bootstrap against the test database's session factory.
@@ -26,9 +25,8 @@ def test_bootstrap_admin_uses_configured_name(db, monkeypatch):
     monkeypatch.setattr(s, "bootstrap_admin_username", "admin")
     monkeypatch.setattr(s, "bootstrap_admin_first_name", "Dayan")
     monkeypatch.setattr(s, "bootstrap_admin_last_name", "Melisov")
-    import app.db as appdb
-    monkeypatch.setattr(appdb, "SessionLocal", lambda: db)
-    main._bootstrap_admin()
+    monkeypatch.setattr(release, "SessionLocal", lambda: db)
+    release._bootstrap_admin()
     user = db.query(User).filter(User.email == "boss@example.test").one()
     assert (user.username, user.first_name, user.last_name) == ("admin", "Dayan", "Melisov")
     assert user.full_name == "Dayan Melisov"
