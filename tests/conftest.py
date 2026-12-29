@@ -28,15 +28,17 @@ from app.services.auth import hash_password, issue_session
 # Tests run the import work themselves, step by step, on their own database.
 settings.import_workers = 0
 settings.metrics_workers = settings.marking_workers = settings.closing_workers = 0
+settings.presence_workers = 0
 
 
 @pytest.fixture(autouse=True)
 def _fresh_figures():
     """The baseline of all students is kept for minutes, and each test has other students."""
-    from app.services import paper, stats
+    from app.services import control, paper, stats
 
     stats._baseline.clear()
     paper.forget()
+    control.forget()
 
 
 @pytest.fixture()

@@ -7,7 +7,7 @@ from sqlalchemy import func, or_, select
 
 from app.db import utcnow
 from app.models.attempt import Attempt, AttemptEvent
-from app.models.enums import AttemptStatus, ExamStatus, FlagSeverity, FlagStatus, Role
+from app.models.enums import ExamMode, AttemptStatus, ExamStatus, FlagSeverity, FlagStatus, Role
 from app.models.exam import Exam
 from app.models.security import (
     AuditLog,
@@ -20,7 +20,7 @@ from app.models.security import (
 )
 from app.models.user import School, User
 from app.responses import redirect
-from app.services import closing, exam_engine, reserved, stats
+from app.services import closing, control, exam_engine, reserved, stats
 from app.services.anticheat import (
     OLD_SAME_ANSWERS, SAME_ANSWERS, departures, event_ms, recompute_risk, seconds_away,
 )
@@ -517,10 +517,14 @@ def finalise(
     ctx: PageContext = Depends(get_context),
     admin: User = Depends(require_admin),
     apply_ratings: str = Form("on"),
+    anyway: bool = Form(False),
 ):
     exam = ctx.db.get(Exam, exam_id)
     if exam is None:
         raise HTTPException(status_code=404, detail="common.not_found")
+    if exam.mode is not ExamMode.PRACTICE and not anyway and control.still_writing(ctx.db, exam.id):
+        # Closing takes the paper away from everybody. That must not happen by a slip.
+        return redirect(ctx, f"/admin/exams/{exam.id}/live?writing=1#close")
     closing.request(ctx.db, exam, bool(apply_ratings), admin.id)
     _audit(ctx, admin, "exam_finalised", "exam", exam.id, apply_ratings=bool(apply_ratings))
     response = redirect(ctx, f"/admin/exams/{exam.id}/closing")  # commits

@@ -28,7 +28,7 @@ from app.models.attempt import Attempt, AttemptAnswer, AttemptEvent
 from app.models.enums import AttemptStatus, EventKind, ExamMode
 from app.models.exam import Exam
 from app.models.user import User
-from app.services import anticheat, exam_engine, paper, telemetry
+from app.services import anticheat, control, exam_engine, paper, presence, telemetry
 
 MAX_ANSWERS = 60
 # Kinds that have consequences beyond being stored.
@@ -45,6 +45,8 @@ class Saved:
     events: int = 0
     seconds_remaining: int = 0
     elapsed_ms: int = 0
+    extra_minutes: int = 0  # given by an organiser
+    notices: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -70,7 +72,7 @@ def _attempt_row(db: Session, attempt_id: int, session: dict | None):
     row = db.execute(
         select(
             Attempt.id, Attempt.user_id, Attempt.exam_id, Attempt.status, Attempt.started_at,
-            Attempt.expires_at, Attempt.ip_address, Attempt.seen_ips,
+            Attempt.expires_at, Attempt.extra_minutes, Attempt.ip_address, Attempt.seen_ips,
             User.password_hash, User.is_active, User.is_banned, Exam.mode,
         )
         .join(User, User.id == Attempt.user_id)
@@ -108,7 +110,8 @@ def save(
     elapsed = max(0, int((now - row.started_at).total_seconds() * 1000)) if row.started_at else 0
     known = {entry.eq: entry for entry in paper.outline(db, _Exam(row.exam_id, row.mode))}
     result = Saved(
-        live=True, elapsed_ms=elapsed,
+        live=True, elapsed_ms=elapsed, extra_minutes=row.extra_minutes,
+        notices=control.notices(db, row.exam_id),
         seconds_remaining=max(0, int((row.expires_at - now).total_seconds())) if row.expires_at else 0,
     )
     changed = _save_answers(db, row, answers, known, now, elapsed, result) if answers else []
@@ -120,6 +123,7 @@ def save(
         telemetry.note_device(attempt, kinds)
         anticheat.apply_rules(db, attempt, kinds, ip)
     db.commit()
+    presence.seen(row.id, row.exam_id)
     return result
 
 

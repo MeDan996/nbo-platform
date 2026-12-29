@@ -498,6 +498,17 @@ body.exam-mode { background: var(--bg-2); }
 .save-state { font-size: 13px; font-weight: 600; opacity: .85; display: flex; align-items: center; gap: 6px; }
 .offline-note { background: var(--gold-light); color: #8a5a00; font-size: 14px; font-weight: 600;
                 text-align: center; padding: 8px 20px; }
+.exam-notice { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; background: #fff;
+               color: var(--ink, #1c2b3a); border-top: 3px solid var(--gold); padding: 10px 20px; font-size: 15px;
+               font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
+.exam-notice button { border: 0; background: none; font-size: 24px; line-height: 1; padding: 4px 8px; cursor: pointer; color: inherit; }
+#exam-notices { max-height: 40vh; overflow-y: auto; }
+.live-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; }
+.live-form { display: grid; gap: 16px; margin-bottom: 18px; }
+.live-h { font-size: 18px; margin: 0 0 12px; }
+.live-entry { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0;
+              border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.live-person { border-top: 1px solid var(--line); padding: 14px 0; margin-top: 14px; }
 /* On a phone the button to submit was pushed off the screen. */
 @media (max-width: 600px) {
   .exam-bar .wrap { flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; height: auto; padding-block: 8px; }

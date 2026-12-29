@@ -85,6 +85,12 @@ class Settings(BaseSettings):
     closing_workers: int = 1
     # Computes the measures of finished exams in the background. 0 turns it off.
     metrics_workers: int = 1
+    # Notes who is writing an exam and how the site answers, and raises alerts. 0 turns it off.
+    presence_workers: int = 1
+    # A Telegram bot that tells the organisers of trouble during an exam: the token of the bot,
+    # and the chats it writes to, separated by commas. Off unless both are set.
+    alert_telegram_token: str = ""
+    alert_telegram_chats: str = ""
     # The Azure OpenAI deployment that features such as the editor's translate
     # button call. Unless all three are set, those features are switched off.
     azure_openai_api_key: str = Field("", validation_alias="AZURE_OPENAI_API_KEY")

@@ -39,8 +39,11 @@ EMA_ALPHA = 0.35
 # --------------------------------------------------------------------------- #
 # Ingestion: fold a finished attempt into the participant's rolling stats
 # --------------------------------------------------------------------------- #
-def update_mastery_from_attempt(db: Session, attempt: Attempt) -> None:
-    """Fold one graded attempt into the participant's per-topic mastery rows."""
+def update_mastery_from_attempt(db: Session, attempt: Attempt, undo: bool = False) -> None:
+    """Fold one graded attempt into the participant's per-topic mastery rows.
+
+    `undo` takes the same attempt out again, before a reopened sitting is marked anew."""
+    sign = -1 if undo else 1
     per_topic: dict[int, dict] = defaultdict(
         lambda: {"seen": 0, "stmts": 0, "correct": 0, "earned": 0.0, "possible": 0.0, "secs": 0}
     )
@@ -70,16 +73,27 @@ def update_mastery_from_attempt(db: Session, attempt: Attempt) -> None:
             db.add(row)
             db.flush()
 
-        row.questions_seen += bucket["seen"]
-        row.statements_seen += bucket["stmts"]
-        row.statements_correct += bucket["correct"]
-        row.points_earned += bucket["earned"]
-        row.points_possible += bucket["possible"]
+        row.questions_seen += sign * bucket["seen"]
+        row.statements_seen += sign * bucket["stmts"]
+        row.statements_correct += sign * bucket["correct"]
+        row.points_earned += sign * bucket["earned"]
+        row.points_possible += sign * bucket["possible"]
         row.accuracy = (
             row.statements_correct / row.statements_seen if row.statements_seen else 0.0
         )
 
         session_accuracy = bucket["correct"] / bucket["stmts"] if bucket["stmts"] else 0.0
+        if undo:
+            left = row.questions_seen
+            row.avg_seconds = (
+                max(0.0, (row.avg_seconds * (left + bucket["seen"]) - bucket["secs"]) / left) if left else 0.0
+            )
+            # Right if nothing was practised in between, and close to it otherwise.
+            row.recent_accuracy = (
+                min(1.0, max(0.0, (row.recent_accuracy - EMA_ALPHA * session_accuracy) / (1 - EMA_ALPHA)))
+                if left else 0.0
+            )
+            continue
         row.recent_accuracy = (
             session_accuracy
             if row.recent_accuracy == 0.0
@@ -92,10 +106,10 @@ def update_mastery_from_attempt(db: Session, attempt: Attempt) -> None:
             )
         row.last_practiced_at = now
 
-    _bump_daily_activity(db, attempt)
+    _bump_daily_activity(db, attempt, sign)
 
 
-def _bump_daily_activity(db: Session, attempt: Attempt) -> None:
+def _bump_daily_activity(db: Session, attempt: Attempt, sign: int = 1) -> None:
     day = (attempt.submitted_at or utcnow()).date()
     row = db.scalars(
         select(DailyActivity).where(
@@ -106,10 +120,10 @@ def _bump_daily_activity(db: Session, attempt: Attempt) -> None:
         row = DailyActivity(user_id=attempt.user_id, day=day)
         db.add(row)
         db.flush()
-    row.questions_answered += sum(1 for a in attempt.answers if a.is_answered)
-    row.points_earned += attempt.raw_score
+    row.questions_answered += sign * sum(1 for a in attempt.answers if a.is_answered)
+    row.points_earned += sign * attempt.raw_score
     if attempt.started_at and attempt.submitted_at:
-        row.seconds_active += int((attempt.submitted_at - attempt.started_at).total_seconds())
+        row.seconds_active += sign * int((attempt.submitted_at - attempt.started_at).total_seconds())
 
     _refresh_streak(db, attempt.user_id)
 

@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% from "_macros.html" import user_chip %}
+{% block title %}{{ t('live.title') }}{% endblock %}
+{% macro minutes_field(id, value=10) %}
+<div class="field" style="margin:0;width:110px"><label for="{{ id }}">{{ t('live.minutes') }}</label>
+  <input id="{{ id }}" name="minutes" type="number" min="1" max="{{ most }}" value="{{ value }}" required></div>
+{% endmacro %}
+{% macro tile(key, label) %}
+<div class="stat-tile"><div class="value" data-number="{{ key }}">{{ numbers[key] }}</div><div class="label">{{ label }}</div></div>
+{% endmacro %}
+{% block content %}
+<div class="wrap page">
+  <a class="text-small" href="/admin">← {{ t('admin.title') }}</a>
+  <h1 style="margin:12px 0 4px">{{ t('live.title') }}</h1>
+  <div class="text-muted" style="margin-bottom:16px">{{ exam.localized_title(locale) }}
+    {% if exam.closes_at %} · {{ t('survival.closes_at') }}: {{ exam.closes_at | localtime }}{% endif %}
+    {% if exam.latest_end %} · {{ t('live.latest_end') }}: {{ exam.latest_end | localtime }}{% endif %}</div>
+
+  {% if error %}<div class="flash flash-error">{{ t('live.error_' ~ error) }}</div>{% endif %}
+  {% if done %}<div class="flash flash-success">{{ t('live.done_' ~ done, count=count) }}</div>{% endif %}
+  {% if writing %}
+  <div class="flash flash-warn" id="close">
+    <p style="margin:0 0 10px">{{ t('live.still_writing', count=writing) }}</p>
+    <form method="post" action="/admin/exams/{{ exam.id }}/finalise" data-confirm="{{ t('live.close_confirm') }}">
+      <input type="hidden" name="anyway" value="1">
+      <button class="btn btn-sm btn-danger" type="submit">{{ t('live.close_anyway') }}</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <section id="live" data-url="/admin/exams/{{ exam.id }}/live.json" data-alerts='{{ alert_texts | tojson }}'
+           data-sent="{{ t('live.sent') }}" data-lost="{{ t('live.lost') }}">
+    <div class="flash flash-error" id="live-lost" role="status" hidden></div>
+    <div class="live-tiles">
+      {{ tile('started', t('live.started')) }}
+      {{ tile('active', t('live.active')) }}
+      {{ tile('silent', t('live.silent')) }}
+      {{ tile('submitted', t('live.submitted')) }}
+      {{ tile('expired', t('live.expired')) }}
+      {{ tile('overdue', t('live.overdue')) }}
+    </div>
+    <p class="text-small text-muted" style="margin:8px 0 18px">{{ t('live.silent_hint') }}</p>
+
+    <div class="grid grid-2">
+      <div class="card">
+        <h2 class="live-h">{{ t('live.site') }}</h2>
+        <div class="row-between"><span>{{ t('live.saves') }}</span><b data-site="saves"></b></div>
+        <div class="row-between"><span>{{ t('live.mean') }}</span><b data-site="mean_ms"></b></div>
+        <div class="row-between"><span>{{ t('live.slow') }}</span><b data-site="slow"></b></div>
+        <div class="row-between"><span>{{ t('live.refused') }}</span><b data-site="refused"></b></div>
+        <div class="row-between"><span>{{ t('live.errors') }}</span><b data-site="errors"></b></div>
+      </div>
+      <div class="card">
+        <h2 class="live-h">{{ t('live.quiet_schools') }}</h2>
+        <div id="live-schools"></div>
+        <p class="text-small text-muted" id="live-no-schools" style="margin:0">{{ t('live.no_quiet_schools') }}</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h2 class="live-h">{{ t('live.alerts') }}</h2>
+      <div id="live-alerts" role="log" aria-live="polite"></div>
+      <p class="text-small text-muted" id="live-no-alerts" style="margin:0">{{ t('live.no_alerts') }}</p>
+      {% if phones %}
+      <form method="post" action="/admin/exams/{{ exam.id }}/alerts/test" class="row row-wrap" style="gap:10px;margin-top:12px">
+        <span class="text-small">{{ t('live.phones_on', count=phones) }}</span>
+        <button class="btn btn-sm btn-outline" type="submit">{{ t('live.phones_test') }}</button>
+      </form>
+      {% else %}<p class="text-small text-muted" style="margin:12px 0 0">{{ t('live.phones_off') }}</p>{% endif %}
+    </div>
+    <script type="application/json" id="live-first">{{ numbers | tojson }}</script>
+  </section>
+
+  <div class="card" style="margin-top:18px" id="students">
+    <h2 class="live-h">{{ t('live.find') }}</h2>
+    <form method="get" action="#students" class="row row-wrap" style="gap:10px;align-items:flex-end">
+      <div class="field grow" style="margin:0;min-width:180px"><label for="q">{{ t('live.find_label') }}</label>
+        <input id="q" name="q" value="{{ q }}" autocomplete="off"></div>
+      <button class="btn btn-primary" type="submit">{{ t('common.search') }}</button>
+    </form>
+    {% if q and not people %}<p class="text-muted" style="margin:12px 0 0">{{ t('live.nobody') }}</p>{% endif %}
+    {% for p in people %}
+    <div class="live-person">
+      <div class="row-between row-wrap" style="gap:8px">
+        <div>{{ user_chip(p.user, 'sm') }}
+          <div class="text-small text-muted">{{ p.user.school.name if p.user.school else (p.user.school_name or '—') }}</div></div>
+        <div class="text-small" style="text-align:right">
+          {% if not p.attempt %}{{ t('live.not_started') }}
+          {% elif p.attempt.status == 'in_progress' %}
+            <b>{{ t('live.left', time=(p.left | duration)) if p.left else t('live.overdue') }}</b>
+          {% else %}<b>{{ t('live.status_' ~ p.attempt.status) }}</b>
+            {% if p.attempt.submitted_at %}{{ p.attempt.submitted_at | localtime }}{% endif %}{% endif %}
+          {% if p.seen_at %}<div class="text-muted">{{ t('live.seen') }}: {{ p.seen_at | localtime }}</div>{% endif %}
+          {% if p.attempt and p.attempt.extra_minutes %}<div class="text-muted">+{{ p.attempt.extra_minutes }} {{ t('common.minutes') }}</div>{% endif %}
+        </div>
+      </div>
+      <div class="row row-wrap" style="gap:10px;align-items:flex-end;margin-top:8px">
+        {% if not p.attempt or p.attempt.status == 'in_progress' %}
+        <form method="post" action="/admin/exams/{{ exam.id }}/time" class="row row-wrap" style="gap:8px;align-items:flex-end">
+          <input type="hidden" name="who" value="user"><input type="hidden" name="user_id" value="{{ p.user.id }}">
+          {{ minutes_field('m' ~ p.user.id) }}
+          <button class="btn btn-sm btn-primary" type="submit">{{ t('live.give') }}</button>
+        </form>
+        {% elif p.attempt.status != 'voided' %}
+        <form method="post" action="/admin/attempts/{{ p.attempt.id }}/reopen" class="row row-wrap"
+              style="gap:8px;align-items:flex-end" data-confirm="{{ t('live.reopen_confirm') }}">
+          {{ minutes_field('m' ~ p.user.id) }}
+          <button class="btn btn-sm btn-primary" type="submit">{{ t('live.reopen') }}</button>
+        </form>
+        {% endif %}
+        {% if p.attempt %}<a class="btn btn-sm btn-outline" href="/admin/attempt/{{ p.attempt.id }}">{{ t('sittings.open') }}</a>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="grid grid-2" style="margin-top:18px">
+    <div class="card" id="time">
+      <h2 class="live-h">{{ t('live.time') }}</h2>
+      <p class="text-small text-muted">{{ t('live.time_hint') }}</p>
+      <form method="post" action="/admin/exams/{{ exam.id }}/time" class="live-form"
+            data-confirm="{{ t('live.time_confirm') }}">
+        <div class="field" style="margin:0"><label for="who">{{ t('live.who') }}</label>
+          <select id="who" name="who"><option value="school">{{ t('live.who_school') }}</option>
+            <option value="all">{{ t('live.who_all') }}</option></select></div>
+        <div class="field" id="school-field" style="margin:0"><label for="school_id">{{ t('live.school') }}</label>
+          <select id="school_id" name="school_id"><option value="">—</option>
+          {% for s in schools %}<option value="{{ s.id }}">{{ s.name }}{% if s.city %}, {{ s.city }}{% endif %}</option>{% endfor %}</select>
+          <span class="text-small text-muted">{{ t('live.school_hint') }}</span></div>
+        {{ minutes_field('minutes-group') }}
+        <div class="field" style="margin:0"><label for="reason">{{ t('live.reason') }}</label>
+          <input id="reason" name="reason" maxlength="300"></div>
+        <div><button class="btn btn-primary" type="submit">{{ t('live.give') }}</button></div>
+      </form>
+      {% for e in extra %}
+      <div class="live-entry">
+        <div><b>+{{ e.minutes }} {{ t('common.minutes') }}</b> ·
+          {{ e.user.full_name if e.user else (e.school.name if e.school else t('live.who_all')) }}
+          <div class="text-small text-muted">{{ e.created_at | localtime }} · {{ e.given_by.username if e.given_by else '—' }}{% if e.reason %} · {{ e.reason }}{% endif %}</div></div>
+        <form method="post" action="/admin/exams/{{ exam.id }}/time/{{ e.id }}/remove" data-confirm="{{ t('live.take_confirm') }}">
+          <button class="btn btn-sm btn-outline" type="submit">{{ t('live.take') }}</button></form>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="card" id="notices">
+      <h2 class="live-h">{{ t('live.notices') }}</h2>
+      <p class="text-small text-muted">{{ t('live.notices_hint') }}</p>
+      <form method="post" action="/admin/exams/{{ exam.id }}/notices" class="live-form"
+            data-confirm="{{ t('live.announce_confirm') }}">
+        {% for code, name in [('ru', 'Русский'), ('ky', 'Кыргызча'), ('en', 'English')] %}
+        <div class="field" style="margin:0"><label for="text__{{ code }}">{{ name }}</label>
+          <textarea id="text__{{ code }}" name="text__{{ code }}" rows="2" maxlength="1000"></textarea></div>
+        {% endfor %}
+        <div><button class="btn btn-primary" type="submit">{{ t('live.announce') }}</button></div>
+      </form>
+      {% for n in notices %}
+      <div class="live-entry">
+        <div><div {% if n.withdrawn_at %}class="text-muted"{% endif %}>{{ n.texts.get(locale) or (n.texts.values() | first) }}</div>
+          <div class="text-small text-muted">{{ n.created_at | localtime }} · {{ n.written_by.username if n.written_by else '—' }}{% if n.withdrawn_at %} · {{ t('live.withdrawn') }}{% endif %}</div></div>
+        {% if not n.withdrawn_at %}<form method="post" action="/admin/exams/{{ exam.id }}/notices/{{ n.id }}/withdraw">
+          <button class="btn btn-sm btn-outline" type="submit">{{ t('live.withdraw') }}</button></form>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ asset('static/js/live.js') }}" defer></script>{% endblock %}

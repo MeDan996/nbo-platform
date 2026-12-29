@@ -10,8 +10,11 @@ Here a request waits for its turn before it takes either. Waiting costs almost n
 from __future__ import annotations
 
 import asyncio
+import time
 
 from starlette.responses import PlainTextResponse
+
+from app.services import presence
 
 BODY_LIMIT = 1024 * 1024
 BUSY = "Сайт перегружен, обновите страницу. · Сайт ашыкча жүктөлгөн, баракты жаңыртыңыз. · The site is busy, please reload."
@@ -47,16 +50,26 @@ class Gate:
         async def receive_again():
             return early.pop(0) if early else await receive()
 
+        began, status = time.perf_counter(), 0
+
+        async def send_and_note(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
         try:
             await asyncio.wait_for(self.slots.acquire(), self.patience)
         except TimeoutError:
+            presence.count(scope["path"], 503, time.perf_counter() - began)
             # Better an honest answer now than one nobody waits for. The exam page tries again.
             await self._busy(scope, receive_again, send)
             return
         try:
-            await self.app(scope, receive_again, send)
+            await self.app(scope, receive_again, send_and_note)
         finally:
             self.slots.release()
+            presence.count(scope["path"], status, time.perf_counter() - began)
 
     async def _busy(self, scope, receive, send) -> None:
         busy = PlainTextResponse(BUSY, status_code=503, headers={"Retry-After": "5"})

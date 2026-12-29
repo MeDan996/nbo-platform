@@ -42,7 +42,7 @@ from app.models.media import MediaFile
 from app.models.security import AuditLog
 from app.models.user import User
 from app.responses import redirect
-from app.services import figure_edit, llm, paper, practice_pool, reserved, translation
+from app.services import control, figure_edit, llm, paper, practice_pool, reserved, translation
 from app.services.auth import require_author, require_reviewer
 from app.services.scoring import default_curve, expected_guessing_score, resolve_curve
 from app.services.slugs import unique_exam_slug
@@ -1183,7 +1183,7 @@ async def save_exam(exam_id: int, request: Request, ctx: PageContext = Depends(g
     exam.anticheat_policy = policy
 
     reserved.paper_changed(ctx.db, exam, ctx.user, ctx.ip)
-    ctx.db.flush()
+    control.set_latest_end(ctx.db, exam)
     return redirect(ctx, f"/creative/exams/{exam.id}?saved=1{notice}")
 
 

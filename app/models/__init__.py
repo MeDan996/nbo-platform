@@ -26,6 +26,7 @@ from app.models.imports import ImportFile, ImportJob, ImportPicture, ImportQuest
 from app.models.issue import Issue, IssueAttachment
 from app.models.media import MediaFile
 from app.models.attempt import Attempt, AttemptAnswer, AttemptEvent
+from app.models.control import AttemptPresence, ExamAlert, ExamExtraTime, ExamNotice, SiteMinute  # noqa: F401
 from app.models.content import (
     Figure,
     FigureTranslation,
