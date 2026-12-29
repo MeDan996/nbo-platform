@@ -2,6 +2,7 @@
 {% from "_macros.html" import user_chip, histogram, risk_meter %}
 {% block title %}{{ exam.localized_title(locale) }} — {{ t('nav.leaderboard') }}{% endblock %}
 {% block content %}
+{% set names = user and user.is_admin %}
 <div class="wrap page">
   <a class="text-small" href="/survival/{{ exam.slug }}">← {{ exam.localized_title(locale) }}</a>
   <h1 style="margin-top:12px">{{ t('nav.leaderboard') }}</h1>
@@ -31,7 +32,7 @@
     <div class="table-wrap">
       <table class="data">
         <thead><tr>
-          <th style="width:56px">#</th><th>{{ t('auth.full_name') }}</th><th>{{ t('auth.school') }}</th>
+          <th style="width:56px">#</th><th>{{ t('auth.username') }}</th>{% if names %}<th>{{ t('auth.school') }}</th>{% endif %}
           <th class="num">{{ t('results.score') }}</th><th class="num">%</th>
           {% if exam.is_rated %}<th class="num">Δ</th>{% endif %}
           {% if user and user.is_admin %}<th class="num">{{ t('admin.risk_score') }}</th>{% endif %}
@@ -40,8 +41,8 @@
         {% for attempt in rows %}
           <tr {% if user and attempt.user_id == user.id %}style="background:var(--blue-light)"{% endif %}>
             <td><b>{{ attempt.rank or loop.index }}</b></td>
-            <td>{{ user_chip(attempt.user, 'sm') }}</td>
-            <td class="text-small text-muted">{{ attempt.user.school_label or '—' }}</td>
+            <td>{{ user_chip(attempt.user, 'sm', names=names) }}</td>
+            {% if names %}<td class="text-small text-muted">{{ attempt.user.school_label or '—' }}</td>{% endif %}
             <td class="num"><b>{{ attempt.raw_score | points }}</b></td>
             <td class="num">{{ attempt.percent | round | int }}%</td>
             {% if exam.is_rated %}

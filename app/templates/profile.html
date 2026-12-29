@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% from "_macros.html" import stat_tile, accuracy_bar, activity_calendar, rating_badge %}
-{% block title %}{{ profile_user.full_name }}{% endblock %}
+{% block title %}{{ profile_user.username }}{% endblock %}
 {% block content %}
 <div class="wrap page">
   <div class="card">
     <div class="row row-wrap" style="gap:20px">
-      <span class="avatar avatar-lg">{{ profile_user.full_name | initials }}</span>
+      <span class="avatar avatar-lg">{{ profile_user.username | initials }}</span>
       <div class="grow">
-        <h1 style="margin-bottom:2px">{{ profile_user.full_name }}</h1>
-        <div class="text-muted">@{{ profile_user.username }}
+        <h1 style="margin-bottom:2px">{{ profile_user.username }}</h1>
+        {# Others see only the username. #}
+        {% if user and user.is_admin %}<div class="text-muted">{{ profile_user.full_name }}
           {% if profile_user.school_label %} · {{ profile_user.school_label }}{% endif %}
           {% if profile_user.grade %} · {{ t('auth.grade') }} {{ profile_user.grade }}{% endif %}
-        </div>
+        </div>{% endif %}
         <div style="margin-top:8px">
           <span class="badge badge-blue">{{ tier_for(profile_user.rating)[0] }}</span>
           {{ rating_badge(profile_user.rating, t) }}

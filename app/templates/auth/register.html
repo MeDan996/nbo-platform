@@ -28,6 +28,7 @@
           <label for="username">{{ t('auth.username') }}</label>
           <input id="username" name="username" required autocomplete="username"
                  value="{{ values.get('username', '') }}">
+          <div class="field-hint">{{ t('auth.username_hint') }}</div>
         </div>
       </div>
       <div class="grid grid-2" style="gap:14px">

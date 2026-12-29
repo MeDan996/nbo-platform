@@ -1,13 +1,14 @@
 """Test fixtures: an isolated database per test, and a client that can sign in."""
 from __future__ import annotations
 
+import os
 import tempfile
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import NullPool, create_engine, event, make_url, text
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base, get_db, utcnow
@@ -47,19 +48,62 @@ def db_path(tmp_path: Path) -> Path:
     return tmp_path / "test.db"
 
 
-@pytest.fixture()
-def SessionFactory(db_path):
-    engine = create_engine(
-        f"sqlite:///{db_path.as_posix()}", connect_args={"check_same_thread": False}
-    )
+# With NBO_TEST_POSTGRES set to an address such as postgresql://user:password@host/postgres every
+# test runs on Postgres, which the real site uses. SQLite is quicker, but it accepts and does some
+# things differently, and faults have slipped through because of that.
+POSTGRES = os.environ.get("NBO_TEST_POSTGRES", "")
 
-    @event.listens_for(engine, "connect")
-    def _fk(dbapi_connection, _record):
-        cur = dbapi_connection.cursor()
-        cur.execute("PRAGMA foreign_keys=ON")
-        cur.close()
 
+@pytest.fixture(scope="session")
+def _template():
+    """An empty database with all tables, of which each test gets a copy."""
+    if not POSTGRES:
+        yield None
+        return
+    server = make_url(POSTGRES).set(drivername="postgresql+psycopg")
+    admin = create_engine(server, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    name = f"nbo_test_{os.getpid()}"
+
+    def run(*statements: str) -> None:
+        with admin.connect() as connection:
+            for statement in statements:
+                connection.execute(text(statement))
+
+    run(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)", f"CREATE DATABASE {name}")
+    engine = create_engine(server.set(database=name), poolclass=NullPool)
     Base.metadata.create_all(bind=engine)
+    engine.dispose()
+    yield server, name, run
+    run(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+
+
+@pytest.fixture()
+def database_url(_template, db_path):
+    """The address of an empty database that belongs to this test."""
+    if _template is None:
+        yield f"sqlite:///{db_path.as_posix()}"
+        return
+    server, name, run = _template
+    copy = f"{name}_copy"
+    run(f"DROP DATABASE IF EXISTS {copy} WITH (FORCE)", f"CREATE DATABASE {copy} TEMPLATE {name}")
+    yield server.set(database=copy).render_as_string(hide_password=False)
+    run(f"DROP DATABASE IF EXISTS {copy} WITH (FORCE)")
+
+
+@pytest.fixture()
+def SessionFactory(database_url):
+    if POSTGRES:
+        engine = create_engine(database_url)
+    else:
+        engine = create_engine(database_url, connect_args={"check_same_thread": False})
+
+        @event.listens_for(engine, "connect")
+        def _fk(dbapi_connection, _record):
+            cur = dbapi_connection.cursor()
+            cur.execute("PRAGMA foreign_keys=ON")
+            cur.close()
+
+        Base.metadata.create_all(bind=engine)
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     yield factory
     engine.dispose()

@@ -8,7 +8,7 @@
     <div>
       <h1 style="margin-bottom:4px">attempt #{{ attempt.id }}</h1>
       <div class="row row-wrap" style="gap:8px">
-        {{ user_chip(attempt.user, 'sm') }}
+        {{ user_chip(attempt.user, 'sm', names=True) }}
         <span class="badge badge-outline">{{ attempt.status }}</span>
         {{ risk_meter(attempt.risk_score) }}
       </div>
@@ -96,13 +96,13 @@
     <div class="table-wrap"><table class="data"><tbody>
       {% for other in same_browser %}
         <tr><td><span class="badge badge-red">same browser</span></td>
-          <td>{{ user_chip(other.user, 'sm') }}</td>
+          <td>{{ user_chip(other.user, 'sm', names=True) }}</td>
           <td class="num">{{ other.raw_score | points }}</td>
           <td class="text-right"><a class="btn btn-sm btn-outline" href="/admin/attempt/{{ other.id }}">→</a></td></tr>
       {% endfor %}
       {% for other in same_ip %}
         <tr><td><span class="badge badge-gold">same IP</span></td>
-          <td>{{ user_chip(other.user, 'sm') }}</td>
+          <td>{{ user_chip(other.user, 'sm', names=True) }}</td>
           <td class="num">{{ other.raw_score | points }}</td>
           <td class="text-right"><a class="btn btn-sm btn-outline" href="/admin/attempt/{{ other.id }}">→</a></td></tr>
       {% endfor %}

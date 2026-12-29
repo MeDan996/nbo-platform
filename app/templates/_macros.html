@@ -47,12 +47,15 @@
 {% endmacro %}
 
 
-{% macro user_chip(u, size='') %}
+{# Everybody may see these pages, and most students are minors: only the username is shown.
+   `names` is for pages of admins (the owner's decision of 29 Dec 2026). #}
+{% macro user_chip(u, size='', names=False) %}
+{% set shown = u.full_name if names else u.username %}
 <a class="row" style="gap:8px;text-decoration:none;color:inherit" href="/u/{{ u.username }}">
-  <span class="avatar {{ 'avatar-sm' if size == 'sm' }}">{{ u.full_name | initials }}</span>
+  <span class="avatar {{ 'avatar-sm' if size == 'sm' }}">{{ shown | initials }}</span>
   <span class="grow" style="min-width:0">
-    <span style="font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ u.full_name }}</span>
-    {% if size != 'sm' %}<span class="text-small text-muted">@{{ u.username }}</span>{% endif %}
+    <span style="font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ shown }}</span>
+    {% if names and size != 'sm' %}<span class="text-small text-muted">@{{ u.username }}</span>{% endif %}
   </span>
 </a>
 {% endmacro %}

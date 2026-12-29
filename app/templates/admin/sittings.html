@@ -39,7 +39,7 @@
         {% for attempt in attempts %}
         {% set m = measured.get(attempt.id, {}) %}
           <tr>
-            <td>{{ user_chip(attempt.user, 'sm') }}
+            <td>{{ user_chip(attempt.user, 'sm', names=True) }}
               {% if attempt.status in ('in_progress', 'voided') %}<span class="badge badge-outline">{{ t('sittings.status.' ~ attempt.status) }}</span>{% endif %}</td>
             <td class="num nowrap">{{ attempt.raw_score | points if attempt.graded_at else '—' }} / {{ attempt.max_score | points }}</td>
             <td class="num">{{ (m.duration / 1000) | duration if m.duration else '—' }}</td>

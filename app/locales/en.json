@@ -94,6 +94,7 @@
   "auth.submit_login": "Log in",
   "auth.submit_register": "Create account",
   "auth.username": "Username",
+  "auth.username_hint": "Everyone can see it next to your results. Do not use your real name.",
   "closing.failed": "The exam could not be closed. Try again; if it fails again, report it.",
   "closing.may_leave": "This page updates itself. You can leave it; the work goes on.",
   "closing.results_ready": "The results are ready. The answers of the students are now being compared, which can take a few minutes.",

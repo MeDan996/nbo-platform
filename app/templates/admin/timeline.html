@@ -47,7 +47,7 @@
     <div>
       <h1 style="margin-bottom:6px">{{ t('timeline.title') }}</h1>
       <div class="row row-wrap" style="gap:10px">
-        {{ user_chip(attempt.user, 'sm') }}
+        {{ user_chip(attempt.user, 'sm', names=True) }}
         <span class="text-small text-muted">{{ exam.localized_title(locale) }} · {{ attempt.raw_score | points }} / {{ attempt.max_score | points }}</span>
         {% if attempt.status in ('in_progress', 'voided') %}<span class="badge badge-outline">{{ t('sittings.status.' ~ attempt.status) }}</span>{% endif %}
       </div>

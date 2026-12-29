@@ -172,7 +172,7 @@ def test_an_unlisted_school_is_saved_as_written(client, db):
     user = db.scalars(select(User).where(User.username == "pupil")).one()
     assert user.school_id is None and user.school_name == "Gymnasium No. 5"
     assert db.scalars(select(School)).all() == []  # typing never creates a school
-    assert "Gymnasium No. 5" in client.get("/u/pupil").text
+    assert "Gymnasium No. 5" not in client.get("/u/pupil").text  # others see only the username
 
 
 def test_a_listed_school_is_matched_ignoring_case(client, db):

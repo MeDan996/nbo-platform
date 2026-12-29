@@ -129,8 +129,9 @@ question are not recognised as duplicates; review error messages are in English 
 - `services/presence.py`: requests leave a note in memory, a thread writes them every 15 s
   (`attempt_presence`, `site_minutes`) and raises alerts. Never write such things in `/sync`.
 - A page whose clock runs out submits with `by_time`; the server may answer that there is time left.
-- **SQL that differs between Postgres and SQLite has to be tried on Postgres by hand**: the tests
-  run on SQLite only, and extra time passed them all while it failed on Postgres.
+- **Try SQL on Postgres**: `NBO_TEST_POSTGRES=postgresql://user:password@host/postgres uv run pytest`
+  runs every test there (about twice as slow); GitHub does both. Races between requests still have
+  to be tried by hand. Extra time once passed all tests on SQLite and failed on Postgres.
 - **Unsent answers stay on the device** (`static/js/exam-store.js`, localStorage, one entry per
   student, attempt and page load) until the server confirms them, and are put back after a reload.
   Never store questions there. An answer is put back only if the server's last change
@@ -337,7 +338,7 @@ and each opening is logged.
 | S4 | Voiding a sitting does not remove it from topic accuracy or activity |
 | S5 | Practice and exams are mixed in topic accuracy, and so is everyone's baseline |
 | S6 | Fixed on 25 Dec (#63). The student's own statistics page still makes 65 queries |
-| S7 | Public profiles show a student's accuracy by topic to anyone, without signing in |
+| S7 | Decided on 29 Dec (#80): results by topic are public, but only the **username** is shown, never name, school or grade. Admins see names (`user_chip(..., names=True)`) |
 | S8 | Average times mix figures from before and after the M1 fix |
 
 ### GOAL

@@ -75,6 +75,14 @@ page "Where I stand" (#81), then the computed measures (#82, they can be compute
 the stored events). **Do not cut** #60 to #71, #73 to #75 or #78. If the load test target cannot
 be reached, hold round 1 in several groups with different papers.
 
+## Decided by the owner
+
+- **29 Dec, what is public (part of #59):** anyone may see results by topic. Of a student only the
+  username is shown, never name, school or grade (#80).
+- **29 Dec, how students join (part of #59):** the government sends a CSV file with all details, so
+  registration is in bulk from a file (#73). The owner will send an example. Wait for it before
+  building the import. Whether students can also register by themselves is still open.
+
 ## Recommendations that still need a yes
 
 - **No camera in round 1.** 20,000 consents and 200,000 photographs (about 10 GB) buy little:

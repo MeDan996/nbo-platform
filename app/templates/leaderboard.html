@@ -2,17 +2,18 @@
 {% from "_macros.html" import user_chip, rating_badge, empty_state %}
 {% block title %}{{ t('nav.leaderboard') }}{% endblock %}
 {% block content %}
+{% set names = user and user.is_admin %}
 <div class="wrap page">
   <div class="row-between row-wrap">
     <h1>{{ t('nav.leaderboard') }}</h1>
-    <form method="get" class="row">
+    {% if names %}<form method="get" class="row">
       <select name="school_id" onchange="this.form.submit()" style="width:auto">
         <option value="">{{ t('common.all') }}</option>
         {% for school in schools %}
           <option value="{{ school.id }}" {{ 'selected' if school_id == school.id }}>{{ school.name }}</option>
         {% endfor %}
       </select>
-    </form>
+    </form>{% endif %}
   </div>
 
   {% if my_position %}
@@ -24,8 +25,8 @@
     <div class="table-wrap">
       <table class="data">
         <thead><tr>
-          <th style="width:60px">#</th><th>{{ t('auth.full_name') }}</th>
-          <th>{{ t('auth.school') }}</th>
+          <th style="width:60px">#</th><th>{{ t('auth.username') }}</th>
+          {% if names %}<th>{{ t('auth.school') }}</th>{% endif %}
           <th class="num">{{ t('stats.rating') }}</th>
           <th class="num">{{ t('stats.peak_rating') }}</th>
           <th class="num">{{ t('survival.rated') }}</th>
@@ -34,8 +35,8 @@
         {% for row in users %}
           <tr {% if user and row.id == user.id %}style="background:var(--blue-light)"{% endif %}>
             <td><b>{{ loop.index }}</b></td>
-            <td>{{ user_chip(row, 'sm') }}</td>
-            <td class="text-small text-muted">{{ row.school_label or '—' }}</td>
+            <td>{{ user_chip(row, 'sm', names=names) }}</td>
+            {% if names %}<td class="text-small text-muted">{{ row.school_label or '—' }}</td>{% endif %}
             <td class="num">{{ rating_badge(row.rating, t) }}</td>
             <td class="num text-muted">{{ row.peak_rating }}</td>
             <td class="num text-muted">{{ row.rated_contests }}</td>

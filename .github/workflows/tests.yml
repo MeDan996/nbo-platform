@@ -9,6 +9,21 @@ on:
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: only-for-tests
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Empty means SQLite, see tests/conftest.py.
+      NBO_TEST_POSTGRES: ${{ matrix.database == 'postgres' && 'postgresql://postgres:only-for-tests@127.0.0.1:5432/postgres' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

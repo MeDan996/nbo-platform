@@ -18,7 +18,7 @@
         <tbody>
         {% for row in users %}
           <tr>
-            <td>{{ user_chip(row, 'sm') }}
+            <td>{{ user_chip(row, 'sm', names=True) }}
               {% if row.is_banned %}<span class="badge badge-red">banned</span>{% endif %}</td>
             <td class="text-small mono">{{ row.email }}</td>
             <td class="text-small">{{ row.school_label or '—' }}</td>

@@ -81,7 +81,7 @@
     {% for p in people %}
     <div class="live-person">
       <div class="row-between row-wrap" style="gap:8px">
-        <div>{{ user_chip(p.user, 'sm') }}
+        <div>{{ user_chip(p.user, 'sm', names=True) }}
           <div class="text-small text-muted">{{ p.user.school.name if p.user.school else (p.user.school_name or '—') }}</div></div>
         <div class="text-small" style="text-align:right">
           {% if not p.attempt %}{{ t('live.not_started') }}

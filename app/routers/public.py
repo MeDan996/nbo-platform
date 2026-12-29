@@ -68,8 +68,11 @@ def leaderboard(
     ctx: PageContext = Depends(get_context),
     school_id: int | None = Query(default=None),
 ):
+    # A list of one school would tell everybody which school a username belongs to.
+    names = ctx.user is not None and ctx.user.is_admin
+    school_id = school_id if names else None
     users = stats.leaderboard(ctx.db, limit=100, school_id=school_id)
-    schools = list(ctx.db.scalars(select(School).order_by(School.name)))
+    schools = list(ctx.db.scalars(select(School).order_by(School.name))) if names else []
     my_position = None
     if ctx.user is not None:
         my_position = next(
