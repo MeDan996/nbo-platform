@@ -1,7 +1,7 @@
 """the languages an exam has to be complete in; issue 76, the checking half
 
 Revision ID: d2a76b3c4e5f
-Revises: b8c2d3e4f5a7
+Revises: d0a80b1c2e3f
 Create Date: 2026-12-29 15:00:00
 
 """
@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = 'd2a76b3c4e5f'
-down_revision: Union[str, Sequence[str], None] = 'b8c2d3e4f5a7'
+down_revision: Union[str, Sequence[str], None] = 'd0a80b1c2e3f'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
