@@ -3,7 +3,7 @@
 Done only after the test on the host, so the issue is not marked as done here.
 
 Revision ID: d1a67b2c3e4f
-Revises: b8c2d3e4f5a7
+Revises: d2a76b3c4e5f
 Create Date: 2026-12-29 18:00:00
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = 'd1a67b2c3e4f'
-down_revision: Union[str, Sequence[str], None] = 'b8c2d3e4f5a7'
+down_revision: Union[str, Sequence[str], None] = 'd2a76b3c4e5f'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
