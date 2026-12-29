@@ -417,8 +417,7 @@ def mark_attempt(db: Session, attempt: Attempt) -> bool:
     db.flush()
     anticheat.apply_rules(db, attempt, [(EventKind.SUBMIT, {})], "")
     anticheat.analyse_attempt(db, attempt)
-    if attempt.status is not AttemptStatus.VOIDED:
-        stats.update_mastery_from_attempt(db, attempt)
+    stats.record_topics(db, attempt)  # also of a voided sitting: it may be restored
     db.flush()
     return True
 

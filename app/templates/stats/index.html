@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "_macros.html" import stat_tile, accuracy_bar, activity_calendar, sparkline, empty_state %}
+{% from "_macros.html" import activity_calendar, sparkline %}
+{% from "stats/_figures.html" import summary_tiles, topic_figures, kind_label %}
 {% block title %}{{ t('stats.title') }}{% endblock %}
 {% block content %}
 <div class="wrap page">
@@ -8,33 +9,19 @@
     <a class="btn btn-sm btn-outline" href="/auth/password">{{ t('auth.password_change.title') }}</a>
   </div>
 
-  <div class="grid grid-4" style="margin:20px 0">
-    {{ stat_tile(summary.rating, t('stats.rating'), none, tier_for(summary.rating)[1]) }}
-    {{ stat_tile((summary.accuracy * 100) | round | int ~ '%', t('stats.accuracy')) }}
-    {{ stat_tile(summary.questions_answered, t('stats.questions_answered')) }}
-    {{ stat_tile(summary.streak_days, t('stats.streak')) }}
-  </div>
+  {{ summary_tiles(summary, t) }}
 
   <div class="grid grid-sidebar">
     <div class="stack">
       <div class="card">
         <h2 style="font-size:19px">{{ t('stats.by_topic') }}</h2>
-        {% if insights %}
-          <div class="bars">
-            {% for row in insights %}
-              {{ accuracy_bar(row.name, row.accuracy, row.cohort_accuracy, row.color,
-                              '/stats/topic/' ~ row.slug, row.statements_seen) }}
-            {% endfor %}
-          </div>
-          <p class="text-small text-muted" style="margin-top:12px">
-            ▏ {{ t('results.cohort_average') }} · {{ t('stats.vs_cohort') }}
-          </p>
-        {% else %}{{ empty_state(t('stats.not_enough_data'), '', '/practice', t('nav.practice')) }}{% endif %}
+        {{ topic_figures(insights, t) }}
       </div>
 
       {% if review %}
       <div class="card card-flush">
         <div class="card-head"><h2 style="font-size:18px">{{ t('stats.review_these') }}</h2></div>
+        <div class="table-wrap">
         <table class="data">
           <tbody>
           {% for entry in review %}
@@ -55,6 +42,7 @@
           {% endfor %}
           </tbody>
         </table>
+        </div>
       </div>
       {% endif %}
 
@@ -68,9 +56,13 @@
                 <td><a href="/survival/attempt/{{ attempt.id }}/result">
                   {{ attempt.exam.localized_title(locale) if attempt.exam else '—' }}</a></td>
                 <td class="text-small text-muted">{{ attempt.submitted_at | localtime }}</td>
+                {% if attempt.exam_id in hidden %}
+                <td class="text-small text-muted" colspan="3">{{ t('stats.results_later') }}</td>
+                {% else %}
                 <td class="num">{{ attempt.raw_score | points }} / {{ attempt.max_score | points }}</td>
                 <td class="num">{{ attempt.percent | round | int }}%</td>
                 <td class="num">{{ ('#' ~ attempt.rank) if attempt.rank else '—' }}</td>
+                {% endif %}
               </tr>
             {% else %}
               <tr><td class="text-muted">{{ t('common.empty') }}</td></tr>
@@ -82,10 +74,10 @@
     </div>
 
     <aside class="stack">
-      {% if summary.strengths is not defined %}{% endif %}
+      {% set main = 'nav.exams' if insights.main_is_exams else 'nav.practice' %}
       {% if strongest %}
       <div class="card">
-        <h3 style="font-size:16px">{{ t('stats.strengths') }}</h3>
+        <h3 style="font-size:16px">{{ kind_label('stats.strengths', main, t) }}</h3>
         {% for row in strongest %}
           <div class="row-between" style="padding:6px 0">
             <a class="text-small" href="/stats/topic/{{ row.slug }}">{{ row.name }}</a>
@@ -97,7 +89,7 @@
 
       {% if weakest %}
       <div class="card">
-        <h3 style="font-size:16px">{{ t('stats.weaknesses') }}</h3>
+        <h3 style="font-size:16px">{{ kind_label('stats.weaknesses', main, t) }}</h3>
         {% for row in weakest %}
           <div class="row-between" style="padding:6px 0">
             <a class="text-small" href="/stats/topic/{{ row.slug }}">{{ row.name }}</a>
@@ -118,6 +110,7 @@
       <div class="card">
         <h3 style="font-size:16px">{{ t('stats.activity') }}</h3>
         {{ activity_calendar(calendar) }}
+        <p class="text-small text-muted" style="margin:10px 0 0">{{ t('stats.questions_answered') }}: {{ summary.questions_answered }}</p>
       </div>
     </aside>
   </div>

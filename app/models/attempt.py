@@ -35,6 +35,12 @@ class Attempt(Base):
             postgresql_where=text("graded_at IS NULL AND submitted_at IS NOT NULL"),
             sqlite_where=text("graded_at IS NULL AND submitted_at IS NOT NULL"),
         ),
+        # The same for marked sittings whose topic figures are still to be computed.
+        Index(
+            "ix_attempts_to_count", "id",
+            postgresql_where=text("questions_answered IS NULL AND graded_at IS NOT NULL"),
+            sqlite_where=text("questions_answered IS NULL AND graded_at IS NOT NULL"),
+        ),
     )
 
     exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id", ondelete="CASCADE"), index=True)
@@ -60,6 +66,9 @@ class Attempt(Base):
     raw_score: Mapped[float] = mapped_column(Float, default=0.0)
     max_score: Mapped[float] = mapped_column(Float, default=0.0)
     percent: Mapped[float] = mapped_column(Float, default=0.0)
+    # Written together with the rows of `attempt_topics`. Empty on a marked sitting: both still
+    # have to be computed. Empty it to have them computed again (services/marking.py).
+    questions_answered: Mapped[int | None] = mapped_column(Integer)
     rank: Mapped[int | None] = mapped_column(Integer, index=True)
     percentile: Mapped[float | None] = mapped_column(Float)
 

@@ -8,21 +8,27 @@ Two audiences:
   right 41% of the time, against a cohort average of 68%" is actionable.
 * **Organisers** want item analysis - which questions discriminated between
   strong and weak candidates, and which were simply broken.
+
+**A student's figures are not stored.** Marking writes down what one sitting says about each
+topic (`attempt_topics`, `Attempt.questions_answered`), and pages add up the sittings that count
+now: marked, not voided, and with published results. So voiding, restoring, reopening, marking
+again and moving the date of the results need no corrections, in whatever order they happen.
 """
 from __future__ import annotations
 
 import statistics
+import threading
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from math import sqrt
 
-from sqlalchemy import and_, case, func, select, update
+from sqlalchemy import and_, case, delete, func, insert, select, update
 from sqlalchemy.orm import Session, joinedload, lazyload
 
 from app.db import utcnow
-from app.models.analytics import DailyActivity, ExamStatistics, RatingChange, TopicMastery
+from app.models.analytics import AttemptTopic, ExamStatistics, RatingChange
 from app.models.attempt import Attempt, AttemptAnswer
 from app.models.content import Question, Topic
 from app.models.enums import AttemptStatus, ExamMode, QuestionType
@@ -37,122 +43,78 @@ EMA_ALPHA = 0.35
 
 
 # --------------------------------------------------------------------------- #
-# Ingestion: fold a finished attempt into the participant's rolling stats
+# What one sitting says about its topics
 # --------------------------------------------------------------------------- #
-def update_mastery_from_attempt(db: Session, attempt: Attempt, undo: bool = False) -> None:
-    """Fold one graded attempt into the participant's per-topic mastery rows.
+# Before 24 December 2026 only the longest visit to a question was stored as its time (error M1).
+# The correction reached production in the afternoon of that day (UTC), but a page that was open
+# already went on in the old way. So only sittings that began on a later day are trusted.
+TIMES_RIGHT_SINCE = datetime(2026, 12, 25, tzinfo=timezone.utc)
 
-    `undo` takes the same attempt out again, before a reopened sitting is marked anew."""
-    sign = -1 if undo else 1
-    per_topic: dict[int, dict] = defaultdict(
-        lambda: {"seen": 0, "stmts": 0, "correct": 0, "earned": 0.0, "possible": 0.0, "secs": 0}
-    )
 
+def times_known(started_at: datetime | None) -> bool:
+    return started_at is not None and started_at >= TIMES_RIGHT_SINCE
+
+
+def record_topics(db: Session, attempt: Attempt) -> None:
+    """Write down what a marked sitting says about each topic, in place of what was there.
+
+    The caller holds a lock on the attempt, so two of them never write at once."""
+    questions = {
+        question_id: (topic_id, kind) for question_id, topic_id, kind in db.execute(
+            select(Question.id, Question.topic_id, Question.question_type)
+            .where(Question.id.in_([a.question_id for a in attempt.answers]))
+        )
+    }
+    timed = times_known(attempt.started_at)
+    rows: dict[int, dict] = {}
     for answer in attempt.answers:
-        question = db.get(Question, answer.question_id)
-        if question is None or question.topic_id is None:
+        topic_id, kind = questions.get(answer.question_id, (None, None))
+        if topic_id is None:
             continue
-        bucket = per_topic[question.topic_id]
-        bucket["seen"] += 1
+        row = rows.setdefault(topic_id, {
+            "attempt_id": attempt.id, "topic_id": topic_id, "questions": 0, "statements": 0,
+            "correct": 0, "timed_questions": 0, "seconds": 0,
+        })
         correctness = answer.per_statement_correct or {}
-        bucket["stmts"] += len(correctness) or answer.statement_count
-        bucket["correct"] += sum(1 for hit in correctness.values() if hit)
-        bucket["earned"] += answer.awarded_points
-        bucket["possible"] += answer.max_points
-        bucket["secs"] += answer.seconds_spent
-
-    now = utcnow()
-    for topic_id, bucket in per_topic.items():
-        row = db.scalars(
-            select(TopicMastery).where(
-                TopicMastery.user_id == attempt.user_id, TopicMastery.topic_id == topic_id
-            )
-        ).first()
-        if row is None:
-            row = TopicMastery(user_id=attempt.user_id, topic_id=topic_id)
-            db.add(row)
-            db.flush()
-
-        row.questions_seen += sign * bucket["seen"]
-        row.statements_seen += sign * bucket["stmts"]
-        row.statements_correct += sign * bucket["correct"]
-        row.points_earned += sign * bucket["earned"]
-        row.points_possible += sign * bucket["possible"]
-        row.accuracy = (
-            row.statements_correct / row.statements_seen if row.statements_seen else 0.0
-        )
-
-        session_accuracy = bucket["correct"] / bucket["stmts"] if bucket["stmts"] else 0.0
-        if undo:
-            left = row.questions_seen
-            row.avg_seconds = (
-                max(0.0, (row.avg_seconds * (left + bucket["seen"]) - bucket["secs"]) / left) if left else 0.0
-            )
-            # Right if nothing was practised in between, and close to it otherwise.
-            row.recent_accuracy = (
-                min(1.0, max(0.0, (row.recent_accuracy - EMA_ALPHA * session_accuracy) / (1 - EMA_ALPHA)))
-                if left else 0.0
-            )
-            continue
-        row.recent_accuracy = (
-            session_accuracy
-            if row.recent_accuracy == 0.0
-            else EMA_ALPHA * session_accuracy + (1 - EMA_ALPHA) * row.recent_accuracy
-        )
-        if bucket["seen"]:
-            row.avg_seconds = (
-                (row.avg_seconds * (row.questions_seen - bucket["seen"]) + bucket["secs"])
-                / row.questions_seen
-            )
-        row.last_practiced_at = now
-
-    _bump_daily_activity(db, attempt, sign)
+        row["questions"] += 1
+        if correctness:
+            row["statements"] += len(correctness)
+            row["correct"] += sum(1 for hit in correctness.values() if hit)
+        elif kind is not QuestionType.OPEN_RESPONSE:  # that one waits for a person to judge it
+            row["statements"] += answer.statement_count
+            row["correct"] += answer.correct_count
+        if timed and answer.seconds_spent:
+            row["timed_questions"] += 1
+            row["seconds"] += answer.seconds_spent
+    db.execute(delete(AttemptTopic).where(AttemptTopic.attempt_id == attempt.id))
+    if rows:
+        db.execute(insert(AttemptTopic), list(rows.values()))
+    attempt.questions_answered = sum(1 for a in attempt.answers if a.is_answered)
 
 
-def _bump_daily_activity(db: Session, attempt: Attempt, sign: int = 1) -> None:
-    day = (attempt.submitted_at or utcnow()).date()
-    row = db.scalars(
-        select(DailyActivity).where(
-            DailyActivity.user_id == attempt.user_id, DailyActivity.day == day
-        )
-    ).first()
-    if row is None:
-        row = DailyActivity(user_id=attempt.user_id, day=day)
-        db.add(row)
-        db.flush()
-    row.questions_answered += sign * sum(1 for a in attempt.answers if a.is_answered)
-    row.points_earned += sign * attempt.raw_score
-    if attempt.started_at and attempt.submitted_at:
-        row.seconds_active += sign * int((attempt.submitted_at - attempt.started_at).total_seconds())
-
-    _refresh_streak(db, attempt.user_id)
+# --------------------------------------------------------------------------- #
+# Which sittings count
+# --------------------------------------------------------------------------- #
+def _unpublished(db: Session, *where) -> list[int]:
+    """Exams whose results students may not know yet. The rule is Exam.results_released."""
+    return [
+        exam.id for exam in db.scalars(
+            select(Exam)
+            .where(Exam.mode != ExamMode.PRACTICE, Exam.show_feedback_immediately.is_(False), *where)
+            .options(lazyload(Exam.sections))
+        ) if not exam.results_released()
+    ]
 
 
-def _refresh_streak(db: Session, user_id: int) -> None:
-    """Consecutive days ending today (or yesterday) with any activity."""
-    user = db.get(User, user_id)
-    if user is None:
-        return
-    days = set(
-        db.scalars(
-            select(DailyActivity.day)
-            .where(DailyActivity.user_id == user_id)
-            .order_by(DailyActivity.day.desc())
-            .limit(400)
-        )
-    )
-    if not days:
-        user.streak_days = 0
-        return
+def hidden_exams(db: Session, user: User) -> list[int]:
+    """Exams this student has sat and whose results are not published. No page may show anything
+    that follows from the marks: not in the topics, nor in the questions to repeat."""
+    return _unpublished(db, Exam.id.in_(select(Attempt.exam_id).where(Attempt.user_id == user.id)))
 
-    today = utcnow().date()
-    cursor = today if today in days else today - timedelta(days=1)
-    streak = 0
-    while cursor in days:
-        streak += 1
-        cursor -= timedelta(days=1)
-    user.streak_days = streak
-    user.last_active_date = utcnow()
+
+def _results_of(db: Session, user: User) -> tuple:
+    """Conditions for the sittings that a student's figures are made of."""
+    return Attempt.user_id == user.id, MARKED, Attempt.exam_id.not_in(hidden_exams(db, user))
 
 
 # --------------------------------------------------------------------------- #
@@ -164,12 +126,22 @@ class TopicInsight:
     slug: str
     name: str
     color: str
-    accuracy: float
-    recent_accuracy: float
     cohort_accuracy: float | None
-    statements_seen: int
-    questions_seen: int
-    avg_seconds: float
+    recent_accuracy: float = 0.0
+    questions_seen: int = 0
+    statements_seen: int = 0
+    statements_correct: int = 0
+    timed_questions: int = 0
+    seconds: int = 0
+
+    @property
+    def accuracy(self) -> float:
+        return self.statements_correct / self.statements_seen if self.statements_seen else 0.0
+
+    @property
+    def avg_seconds(self) -> float | None:
+        """None if the time of no question is known."""
+        return self.seconds / self.timed_questions if self.timed_questions else None
 
     @property
     def delta(self) -> float | None:
@@ -177,71 +149,120 @@ class TopicInsight:
             return None
         return round(self.accuracy - self.cohort_accuracy, 4)
 
-    @property
-    def trend(self) -> float:
-        return round(self.recent_accuracy - self.accuracy, 4)
 
+@dataclass
+class TopicInsights:
+    """Exams and practice are never added up: one is sat once and in earnest, the other with
+    questions a student chose and may have seen before. Each list has the weakest topic first."""
+
+    exams: list[TopicInsight] = field(default_factory=list)
+    practice: list[TopicInsight] = field(default_factory=list)
+
+    @property
+    def main_is_exams(self) -> bool:
+        return any(i.statements_seen >= ENOUGH_STATEMENTS for i in self.exams)
+
+    @property
+    def main(self) -> list[TopicInsight]:
+        """The ones to judge strengths and weaknesses by: exams, once there is enough of them."""
+        return self.exams if self.main_is_exams else self.practice
+
+
+ENOUGH_STATEMENTS = 8
 
 # Everybody's figure is asked for on every student's page, and adds up all students.
 BASELINE_SECONDS = 300
-_baseline: dict[str, tuple[float, dict[int, float]]] = {}
+_baseline: dict[str, tuple[float, dict[tuple[bool, int], float]]] = {}
+_baseline_lock = threading.Lock()
 
 
-def cohort_topic_accuracy(db: Session) -> dict[int, float]:
-    """Platform-wide accuracy per topic, used as the comparison baseline. Up to five
-    minutes old."""
+def cohort_topic_accuracy(db: Session) -> dict[tuple[bool, int], float]:
+    """Accuracy of all students by (is it practice, topic). Up to five minutes old, or a little
+    more while somebody else computes it anew."""
     key = str(db.get_bind().url)
-    known = _baseline.get(key)
-    if known and time.monotonic() - known[0] < BASELINE_SECONDS:
-        return known[1]
-    rows = db.execute(
-        select(
-            TopicMastery.topic_id,
-            func.sum(TopicMastery.statements_correct),
-            func.sum(TopicMastery.statements_seen),
-        ).group_by(TopicMastery.topic_id)
-    ).all()
-    baseline: dict[int, float] = {}
-    for topic_id, correct, seen in rows:
-        seen = float(seen or 0)
-        if seen > 0:
-            baseline[topic_id] = float(correct or 0) / seen
-    _baseline[key] = (time.monotonic(), baseline)
-    return baseline
+
+    def fresh():
+        known = _baseline.get(key)
+        return known[1] if known and time.monotonic() - known[0] < BASELINE_SECONDS else None
+
+    known = fresh()
+    if known is not None:
+        return known
+    if not _baseline_lock.acquire(blocking=key not in _baseline):
+        return _baseline[key][1]
+    try:
+        known = fresh()  # somebody did it while this one waited
+        if known is None:
+            sums: dict[tuple[bool, int], list[int]] = defaultdict(lambda: [0, 0])
+            for mode, topic_id, correct, seen in db.execute(
+                select(Exam.mode, AttemptTopic.topic_id,
+                       func.sum(AttemptTopic.correct), func.sum(AttemptTopic.statements))
+                .join(Attempt, Attempt.id == AttemptTopic.attempt_id)
+                .join(Exam, Exam.id == Attempt.exam_id)
+                .where(MARKED, Exam.id.not_in(_unpublished(db)))
+                .group_by(Exam.mode, AttemptTopic.topic_id)
+            ):
+                both = sums[mode is ExamMode.PRACTICE, topic_id]
+                both[0] += int(correct)
+                both[1] += int(seen)
+            known = {key: correct / seen for key, (correct, seen) in sums.items() if seen}
+            _baseline[key] = (time.monotonic(), known)
+        return known
+    finally:
+        _baseline_lock.release()
 
 
-def topic_insights(db: Session, user: User, locale: str = "ru") -> list[TopicInsight]:
-    cohort = cohort_topic_accuracy(db)
-    rows = list(
-        db.scalars(select(TopicMastery).where(TopicMastery.user_id == user.id))
+def topic_insights(
+    db: Session, user: User, locale: str = "ru", topic_id: int | None = None
+) -> TopicInsights:
+    """Each topic a student has met, or only one."""
+    query = (
+        select(AttemptTopic, Exam.mode)
+        .join(Attempt, Attempt.id == AttemptTopic.attempt_id)
+        .join(Exam, Exam.id == Attempt.exam_id)
+        .where(*_results_of(db, user))
+        .order_by(Attempt.submitted_at, Attempt.id)  # the newest sitting weighs most
     )
-    insights: list[TopicInsight] = []
-    for row in rows:
-        topic = row.topic or db.get(Topic, row.topic_id)
-        if topic is None:
-            continue
-        insights.append(
-            TopicInsight(
-                topic_id=row.topic_id,
-                slug=topic.slug,
-                name=topic.name(locale),
-                color=topic.color,
-                accuracy=round(row.accuracy, 4),
-                recent_accuracy=round(row.recent_accuracy, 4),
-                cohort_accuracy=round(cohort.get(row.topic_id), 4)
-                if row.topic_id in cohort
-                else None,
-                statements_seen=row.statements_seen,
-                questions_seen=row.questions_seen,
-                avg_seconds=round(row.avg_seconds, 1),
+    if topic_id is not None:
+        query = query.where(AttemptTopic.topic_id == topic_id)
+    sittings = db.execute(query).all()
+    if not sittings:
+        return TopicInsights()
+
+    topics = {t.id: t for t in db.scalars(
+        select(Topic).where(Topic.id.in_({row.topic_id for row, _ in sittings})))}
+    everyone = cohort_topic_accuracy(db)
+    found: dict[tuple[bool, int], TopicInsight] = {}
+    for row, mode in sittings:
+        key = (mode is ExamMode.PRACTICE, row.topic_id)
+        insight = found.get(key)
+        if insight is None:
+            topic = topics[row.topic_id]
+            insight = found[key] = TopicInsight(
+                topic_id=topic.id, slug=topic.slug, name=topic.name(locale), color=topic.color,
+                cohort_accuracy=everyone.get(key),
             )
-        )
-    insights.sort(key=lambda i: i.accuracy)
-    return insights
+        if row.statements:
+            accuracy = row.correct / row.statements
+            insight.recent_accuracy = (
+                EMA_ALPHA * accuracy + (1 - EMA_ALPHA) * insight.recent_accuracy
+                if insight.statements_seen else accuracy
+            )
+        insight.questions_seen += row.questions
+        insight.statements_seen += row.statements
+        insight.statements_correct += row.correct
+        insight.timed_questions += row.timed_questions
+        insight.seconds += row.seconds
+
+    ranked = sorted(found.items(), key=lambda item: item[1].accuracy)
+    return TopicInsights(
+        exams=[i for (practice, _), i in ranked if not practice],
+        practice=[i for (practice, _), i in ranked if practice],
+    )
 
 
 def strengths_and_weaknesses(
-    insights: list[TopicInsight], min_statements: int = 8, count: int = 3
+    insights: list[TopicInsight], min_statements: int = ENOUGH_STATEMENTS, count: int = 3
 ) -> tuple[list[TopicInsight], list[TopicInsight]]:
     """Split topics into what to celebrate and what to work on.
 
@@ -259,10 +280,9 @@ class ParticipantSummary:
     attempts: int = 0
     rated_attempts: int = 0
     questions_answered: int = 0
-    statements_seen: int = 0
-    statements_correct: int = 0
-    total_points: float = 0.0
-    possible_points: float = 0.0
+    # Over all topics; None if there is nothing to go by.
+    exam_accuracy: float | None = None
+    practice_accuracy: float | None = None
     best_percent: float = 0.0
     avg_percent: float = 0.0
     best_rank: int | None = None
@@ -270,60 +290,37 @@ class ParticipantSummary:
     peak_rating: int = 1200
     streak_days: int = 0
     rating_history: list[dict] = field(default_factory=list)
-    percent_history: list[dict] = field(default_factory=list)
-
-    @property
-    def accuracy(self) -> float:
-        return self.statements_correct / self.statements_seen if self.statements_seen else 0.0
 
 
 def participant_summary(db: Session, user: User) -> ParticipantSummary:
+    results = _results_of(db, user)
     summary = ParticipantSummary(
-        rating=user.rating, peak_rating=user.peak_rating, streak_days=user.streak_days
+        rating=user.rating, peak_rating=user.peak_rating, streak_days=streak(db, user)
+    )
+    sittings = db.execute(
+        select(Attempt.percent, Attempt.rank, Attempt.questions_answered).where(*results)
+    ).all()
+    if sittings:
+        summary.attempts = len(sittings)
+        summary.questions_answered = sum(s.questions_answered or 0 for s in sittings)
+        summary.best_percent = round(max(s.percent for s in sittings), 2)
+        summary.avg_percent = round(statistics.fmean(s.percent for s in sittings), 2)
+        summary.best_rank = min((s.rank for s in sittings if s.rank is not None), default=None)
+
+    sums = {True: [0, 0], False: [0, 0]}  # is it practice: right statements, all statements
+    for mode, correct, seen in db.execute(
+        select(Exam.mode, func.sum(AttemptTopic.correct), func.sum(AttemptTopic.statements))
+        .join(Attempt, Attempt.id == AttemptTopic.attempt_id)
+        .join(Exam, Exam.id == Attempt.exam_id)
+        .where(*results).group_by(Exam.mode)
+    ):
+        sums[mode is ExamMode.PRACTICE][0] += int(correct)
+        sums[mode is ExamMode.PRACTICE][1] += int(seen)
+    summary.practice_accuracy, summary.exam_accuracy = (
+        correct / seen if seen else None for correct, seen in (sums[True], sums[False])
     )
 
-    attempts = list(
-        db.scalars(
-            select(Attempt)
-            .where(Attempt.user_id == user.id, MARKED)
-            .order_by(Attempt.submitted_at)
-            .options(lazyload(Attempt.answers))
-        )
-    )
-    summary.attempts = len(attempts)
-    percents = []
-    for attempt in attempts:
-        summary.total_points += attempt.raw_score
-        summary.possible_points += attempt.max_score
-        percents.append(attempt.percent)
-        if attempt.rank is not None:
-            summary.best_rank = (
-                attempt.rank if summary.best_rank is None else min(summary.best_rank, attempt.rank)
-            )
-        summary.percent_history.append(
-            {
-                "at": attempt.submitted_at.isoformat() if attempt.submitted_at else None,
-                "percent": round(attempt.percent, 2),
-                "exam": attempt.exam.title if attempt.exam else "",
-            }
-        )
-
-    if percents:
-        summary.best_percent = round(max(percents), 2)
-        summary.avg_percent = round(statistics.fmean(percents), 2)
-
-    mastery = list(db.scalars(select(TopicMastery).where(TopicMastery.user_id == user.id)))
-    summary.statements_seen = sum(m.statements_seen for m in mastery)
-    summary.statements_correct = sum(m.statements_correct for m in mastery)
-    summary.questions_answered = sum(m.questions_seen for m in mastery)
-
-    changes = list(
-        db.scalars(
-            select(RatingChange)
-            .where(RatingChange.user_id == user.id)
-            .order_by(RatingChange.at)
-        )
-    )
+    changes = rating_changes(db, user)
     summary.rated_attempts = len(changes)
     summary.rating_history = [
         {
@@ -339,23 +336,51 @@ def participant_summary(db: Session, user: User) -> ParticipantSummary:
     return summary
 
 
+def rating_changes(db: Session, user: User) -> list[RatingChange]:
+    """Oldest first. An exam can be closed, and rated, before its results are published; the
+    place in it must not be read here."""
+    return list(db.scalars(
+        select(RatingChange)
+        .where(RatingChange.user_id == user.id,
+               RatingChange.exam_id.not_in(hidden_exams(db, user)))
+        .order_by(RatingChange.at)
+    ))
+
+
+def _active_days(db: Session, user: User, since: date) -> dict[date, int]:
+    """Days with a sitting, and how many questions were answered. This says nothing about marks,
+    so a sitting counts before its results are published."""
+    days: dict[date, int] = defaultdict(int)
+    for submitted_at, answered in db.execute(
+        select(Attempt.submitted_at, Attempt.questions_answered).where(
+            Attempt.user_id == user.id, MARKED,
+            Attempt.submitted_at >= datetime(since.year, since.month, since.day, tzinfo=timezone.utc),
+        )
+    ):
+        days[submitted_at.date()] += answered or 0
+    return days
+
+
+def streak(db: Session, user: User) -> int:
+    """Consecutive days ending today (or yesterday) with any activity, at most 400."""
+    today = utcnow().date()
+    days = _active_days(db, user, today - timedelta(days=400))
+    cursor = today if today in days else today - timedelta(days=1)
+    length = 0
+    while cursor in days:
+        length += 1
+        cursor -= timedelta(days=1)
+    return length
+
+
 def activity_calendar(db: Session, user: User, days: int = 119) -> list[dict]:
     """A Khan-Academy-style contribution grid for the last ~17 weeks."""
-    today = utcnow().date()
-    start = today - timedelta(days=days)
-    rows = {
-        row.day: row
-        for row in db.scalars(
-            select(DailyActivity).where(
-                DailyActivity.user_id == user.id, DailyActivity.day >= start
-            )
-        )
-    }
+    start = utcnow().date() - timedelta(days=days)
+    active = _active_days(db, user, start)
     out = []
     for offset in range(days + 1):
         day = start + timedelta(days=offset)
-        row = rows.get(day)
-        count = row.questions_answered if row else 0
+        count = active.get(day, 0)
         out.append(
             {
                 "date": day.isoformat(),
@@ -369,28 +394,54 @@ def activity_calendar(db: Session, user: User, days: int = 119) -> list[dict]:
 def weakest_statements(db: Session, user: User, limit: int = 10) -> list[dict]:
     """Individual statements the participant keeps getting wrong, newest first.
     Gives the review page something concrete to link to."""
-    answers = db.scalars(
-        select(AttemptAnswer)
+    answers = db.execute(
+        select(AttemptAnswer.question_id, AttemptAnswer.attempt_id, AttemptAnswer.per_statement_correct)
         .join(Attempt, Attempt.id == AttemptAnswer.attempt_id)
-        .where(Attempt.user_id == user.id, MARKED)
+        .where(*_results_of(db, user))
         .order_by(AttemptAnswer.id.desc())
         .limit(400)
     )
     misses: dict[int, dict] = {}
-    for answer in answers:
-        wrong = sum(1 for hit in (answer.per_statement_correct or {}).values() if not hit)
+    for question_id, attempt_id, correctness in answers:
+        wrong = sum(1 for hit in (correctness or {}).values() if not hit)
         if not wrong:
             continue
         entry = misses.setdefault(
-            answer.question_id,
-            {"question_id": answer.question_id, "wrong": 0, "seen": 0, "attempt_id": answer.attempt_id},
+            question_id, {"question_id": question_id, "wrong": 0, "seen": 0, "attempt_id": attempt_id}
         )
         entry["wrong"] += wrong
-        entry["seen"] += len(answer.per_statement_correct or {})
+        entry["seen"] += len(correctness)
     ranked = sorted(misses.values(), key=lambda e: -e["wrong"])[:limit]
     for entry in ranked:
         entry["accuracy"] = round(1 - entry["wrong"] / entry["seen"], 3) if entry["seen"] else 0.0
     return ranked
+
+
+def topic_answers(db: Session, user: User, topic_id: int) -> list[dict]:
+    """A student's answers to the questions of a topic, from the newest 200, worst first."""
+    rows = []
+    for answer, attempt, question in db.execute(
+        select(AttemptAnswer, Attempt, Question)
+        .join(Attempt, Attempt.id == AttemptAnswer.attempt_id)
+        .join(Question, Question.id == AttemptAnswer.question_id)
+        .where(*_results_of(db, user), Question.topic_id == topic_id)
+        .options(lazyload(Attempt.answers))
+        .order_by(Attempt.submitted_at.desc(), AttemptAnswer.id)
+        .limit(200)
+    ):
+        correctness = answer.per_statement_correct or {}
+        if correctness:
+            rows.append({
+                "question": question,
+                "attempt": attempt,
+                "correct": sum(1 for hit in correctness.values() if hit),
+                "total": len(correctness),
+                "points": answer.awarded_points,
+                "max_points": answer.max_points,
+                "seconds": answer.seconds_spent if times_known(attempt.started_at) else None,
+            })
+    rows.sort(key=lambda r: r["correct"] / r["total"])
+    return rows
 
 
 # --------------------------------------------------------------------------- #

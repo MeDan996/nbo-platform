@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from app.db import utcnow
-from app.models.analytics import RatingChange, TopicMastery
+from app.models.analytics import AttemptTopic, RatingChange
 from app.models.enums import AttemptStatus, ExamMode
 from app.services import exam_engine
 from app.services.exam_engine import ExamEngineError
@@ -179,13 +179,11 @@ def test_submission_updates_topic_mastery(db):
     exam_engine.mark_attempt(db, attempt)
 
     row = (
-        db.query(TopicMastery)
-        .filter(TopicMastery.user_id == user.id, TopicMastery.topic_id == topic.id)
+        db.query(AttemptTopic)
+        .filter(AttemptTopic.attempt_id == attempt.id, AttemptTopic.topic_id == topic.id)
         .one()
     )
-    assert row.statements_seen == 8
-    assert row.statements_correct == 8
-    assert row.accuracy == pytest.approx(1.0)
+    assert (row.questions, row.statements, row.correct) == (2, 8, 8)
 
 
 def test_submitting_twice_does_not_double_count(db):

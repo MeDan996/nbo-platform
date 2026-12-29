@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload, lazyload
 
-from app.models.analytics import RatingChange, TopicMastery
 from app.models.attempt import Attempt
 from app.models.content import Question, Topic
 from app.models.exam import Exam
@@ -20,19 +20,24 @@ def my_stats(ctx: PageContext = Depends(get_context)):
     user = require_user(ctx.user)
     summary = stats.participant_summary(ctx.db, user)
     insights = stats.topic_insights(ctx.db, user, ctx.locale)
-    strongest, weakest = stats.strengths_and_weaknesses(insights)
+    strongest, weakest = stats.strengths_and_weaknesses(insights.main)
 
     attempts = list(
         ctx.db.scalars(
             select(Attempt)
             .where(Attempt.user_id == user.id, stats.MARKED)
             .order_by(Attempt.submitted_at.desc())
+            .options(lazyload(Attempt.answers), joinedload(Attempt.exam).lazyload(Exam.sections))
             .limit(25)
         )
     )
     review = stats.weakest_statements(ctx.db, user)
+    questions = {q.id: q for q in ctx.db.scalars(
+        select(Question).where(Question.id.in_([entry["question_id"] for entry in review]))
+        .options(joinedload(Question.topic))
+    )}
     for entry in review:
-        question = ctx.db.get(Question, entry["question_id"])
+        question = questions.get(entry["question_id"])
         entry["question"] = question
         entry["topic"] = (
             question.topic.name(ctx.locale) if question and question.topic else ""
@@ -47,6 +52,7 @@ def my_stats(ctx: PageContext = Depends(get_context)):
         strongest=strongest,
         weakest=weakest,
         attempts=attempts,
+        hidden=stats.hidden_exams(ctx.db, user),
         calendar=stats.activity_calendar(ctx.db, user),
         review=review,
     )
@@ -59,65 +65,25 @@ def topic_detail(slug: str, ctx: PageContext = Depends(get_context)):
     if topic is None:
         raise HTTPException(status_code=404, detail="common.not_found")
 
-    mastery = ctx.db.scalars(
-        select(TopicMastery).where(
-            TopicMastery.user_id == user.id, TopicMastery.topic_id == topic.id
-        )
-    ).first()
-    cohort = stats.cohort_topic_accuracy(ctx.db).get(topic.id)
-
-    # Every question in this topic the participant has answered, worst first.
-    rows = []
-    answers = ctx.db.scalars(
-        select(Attempt)
-        .where(Attempt.user_id == user.id, stats.MARKED)
-        .order_by(Attempt.submitted_at.desc())
-        .limit(50)
-    )
-    for attempt in answers:
-        for answer in attempt.answers:
-            question = ctx.db.get(Question, answer.question_id)
-            if question is None or question.topic_id != topic.id:
-                continue
-            correctness = answer.per_statement_correct or {}
-            if not correctness:
-                continue
-            rows.append(
-                {
-                    "question": question,
-                    "attempt": attempt,
-                    "correct": sum(1 for hit in correctness.values() if hit),
-                    "total": len(correctness),
-                    "points": answer.awarded_points,
-                    "max_points": answer.max_points,
-                    "seconds": answer.seconds_spent,
-                }
-            )
-    rows.sort(key=lambda r: (r["correct"] / r["total"]) if r["total"] else 0)
-
+    insights = stats.topic_insights(ctx.db, user, ctx.locale, topic_id=topic.id)
     return templates.page(
         ctx,
         "stats/topic.html",
         nav="stats",
         topic=topic,
         topic_name=topic.name(ctx.locale),
-        mastery=mastery,
-        cohort=cohort,
-        rows=rows[:40],
+        kinds=[(key, found[0]) for key, found in (
+            ("nav.exams", insights.exams), ("nav.practice", insights.practice)) if found],
+        rows=stats.topic_answers(ctx.db, user, topic.id)[:40],
     )
 
 
 @router.get("/rating")
 def rating_history(ctx: PageContext = Depends(get_context)):
     user = require_user(ctx.user)
-    changes = list(
-        ctx.db.scalars(
-            select(RatingChange)
-            .where(RatingChange.user_id == user.id)
-            .order_by(RatingChange.at)
-        )
-    )
-    exams = {c.exam_id: ctx.db.get(Exam, c.exam_id) for c in changes}
+    changes = stats.rating_changes(ctx.db, user)
+    exams = {exam.id: exam for exam in ctx.db.scalars(
+        select(Exam).where(Exam.id.in_([c.exam_id for c in changes])).options(lazyload(Exam.sections)))}
     return templates.page(
         ctx,
         "stats/rating.html",

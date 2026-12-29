@@ -99,7 +99,7 @@ def seed(students: int, questions: int, minutes: int, finished: int = 0) -> None
                 {"exam_id": exam.id, "user_id": uid, "status": AttemptStatus.SUBMITTED,
                  "started_at": now - timedelta(hours=1), "submitted_at": now, "graded_at": now,
                  "max_score": float(questions), "question_order": [], "seen_ips": [],
-                 "raw_score": rng.uniform(0, questions)}
+                 "raw_score": rng.uniform(0, questions), "questions_answered": questions}
                 for uid in part
             ])
             rows = db.execute(select(Attempt.id).where(Attempt.user_id.in_(part))).scalars()

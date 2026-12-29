@@ -45,12 +45,29 @@ class RatingChange(Base):
     user: Mapped["User"] = relationship()
 
 
-class TopicMastery(Base):
-    """Rolling per-topic performance, the backbone of the strengths/weaknesses view.
+class AttemptTopic(Base):
+    """What one marked sitting says about one topic: the source of all topic figures.
 
-    `accuracy` is the lifetime figure; `recent_accuracy` is an exponential moving
-    average that reacts to the last few sittings, so improvement shows up quickly.
+    Facts about the sitting alone, written when it is marked. Whether they count (it was not
+    voided, its results are published) is decided when they are read: see services/stats.py.
     """
+
+    __tablename__ = "attempt_topics"
+    __table_args__ = (UniqueConstraint("attempt_id", "topic_id", name="uq_attempt_topic"),)
+
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("attempts.id", ondelete="CASCADE"))
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"))
+    questions: Mapped[int] = mapped_column(Integer, default=0)
+    statements: Mapped[int] = mapped_column(Integer, default=0)
+    correct: Mapped[int] = mapped_column(Integer, default=0)
+    # Only questions whose time is known, and their time together.
+    timed_questions: Mapped[int] = mapped_column(Integer, default=0)
+    seconds: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class TopicMastery(Base):
+    """Not used since issue #79, neither written nor read: see AttemptTopic. The table stays for
+    one release, so that the version before still works while a new one is starting."""
 
     __tablename__ = "topic_mastery"
     __table_args__ = (UniqueConstraint("user_id", "topic_id", name="uq_user_topic_mastery"),)
@@ -67,23 +84,15 @@ class TopicMastery(Base):
     accuracy: Mapped[float] = mapped_column(Float, default=0.0)
     recent_accuracy: Mapped[float] = mapped_column(Float, default=0.0)
     avg_seconds: Mapped[float] = mapped_column(Float, default=0.0)
-    # Same figure averaged across every participant, so the UI can say
-    # "you are 12 points below the cohort here".
     cohort_accuracy: Mapped[float | None] = mapped_column(Float)
     last_practiced_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
     user: Mapped["User"] = relationship()
     topic: Mapped["Topic"] = relationship(lazy="selectin")
 
-    @property
-    def delta_vs_cohort(self) -> float | None:
-        if self.cohort_accuracy is None:
-            return None
-        return self.accuracy - self.cohort_accuracy
-
 
 class DailyActivity(Base):
-    """Khan-Academy-style practice streak and daily volume."""
+    """Not used since issue #79, like TopicMastery: activity is read from the sittings."""
 
     __tablename__ = "daily_activity"
     __table_args__ = (UniqueConstraint("user_id", "day", name="uq_user_day"),)

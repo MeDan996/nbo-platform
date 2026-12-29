@@ -1,17 +1,12 @@
 {% extends "base.html" %}
-{% from "_macros.html" import stat_tile, accuracy_bar, activity_calendar, empty_state %}
+{% from "_macros.html" import activity_calendar %}
+{% from "stats/_figures.html" import summary_tiles, topic_figures, kind_label %}
 {% block title %}{{ t('nav.dashboard') }}{% endblock %}
 {% block content %}
 <div class="wrap page">
   <h1>{{ user.full_name.split()[0] }} 👋</h1>
 
-  <div class="grid grid-4" style="margin-bottom:26px">
-    {{ stat_tile(summary.rating, t('stats.rating'), summary.rating - 1200 if summary.rated_attempts else none,
-                 tier_for(summary.rating)[1]) }}
-    {{ stat_tile((summary.accuracy * 100) | round | int ~ '%', t('stats.accuracy')) }}
-    {{ stat_tile(summary.questions_answered, t('stats.questions_answered')) }}
-    {{ stat_tile(summary.streak_days, t('stats.streak')) }}
-  </div>
+  {{ summary_tiles(summary, t, summary.rating - 1200 if summary.rated_attempts else none) }}
 
   <div class="grid grid-sidebar">
     <div class="stack">
@@ -39,24 +34,12 @@
           <h2 style="font-size:19px;margin:0">{{ t('stats.by_topic') }}</h2>
           <a class="text-small" href="/stats">{{ t('nav.statistics') }} →</a>
         </div>
-        {% if insights %}
-          <div class="bars">
-            {% for row in insights %}
-              {{ accuracy_bar(row.name, row.accuracy, row.cohort_accuracy, row.color,
-                              '/stats/topic/' ~ row.slug, row.statements_seen) }}
-            {% endfor %}
-          </div>
-          <p class="text-small text-muted" style="margin:14px 0 0">
-            ▏{{ t('results.cohort_average') }}
-          </p>
-        {% else %}
-          {{ empty_state(t('stats.not_enough_data'), '', '/practice', t('nav.practice')) }}
-        {% endif %}
+        {{ topic_figures(insights, t) }}
       </div>
 
       {% if weakest %}
       <div class="card">
-        <h2 style="font-size:19px">{{ t('stats.weaknesses') }}</h2>
+        <h2 style="font-size:19px">{{ kind_label('stats.weaknesses', 'nav.exams' if insights.main_is_exams else 'nav.practice', t) }}</h2>
         <div class="grid grid-3">
           {% for row in weakest %}
           <a class="panel" href="/stats/topic/{{ row.slug }}" style="color:inherit;text-decoration:none">

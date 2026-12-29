@@ -1,0 +1,35 @@
+{# A student's figures, for their own pages and the public profile. Exams and practice apart. #}
+{% from "_macros.html" import stat_tile, accuracy_bar, empty_state %}
+
+{% macro kind_label(text, key, t) %}{{ t(text) }}: {{ t(key) | lower }}{% endmacro %}
+
+{% macro summary_tiles(summary, t, delta=none) %}
+<div class="grid grid-4" style="margin:20px 0">
+  {{ stat_tile(summary.rating, t('stats.rating'), delta, tier_for(summary.rating)[1]) }}
+  {% for value, key in ((summary.exam_accuracy, 'nav.exams'), (summary.practice_accuracy, 'nav.practice')) %}
+    {{ stat_tile(((value * 100) | round | int ~ '%') if value is not none else '—', kind_label('stats.accuracy', key, t)) }}
+  {% endfor %}
+  {{ stat_tile(summary.streak_days, t('stats.streak')) }}
+</div>
+{% endmacro %}
+
+{% macro topic_figures(insights, t, links=true) %}
+{% if insights.exams or insights.practice %}
+  {% for key, rows in (('nav.exams', insights.exams), ('nav.practice', insights.practice)) %}
+    <h3 style="font-size:16px;margin:{{ '0' if loop.first else '24px' }} 0 10px">{{ t(key) }}</h3>
+    {% if rows %}
+    <div class="bars">
+      {% for row in rows %}
+        {{ accuracy_bar(row.name, row.accuracy, row.cohort_accuracy, row.color,
+                        ('/stats/topic/' ~ row.slug) if links else none, row.statements_seen) }}
+      {% endfor %}
+    </div>
+    {% else %}<p class="text-small text-muted" style="margin:0">{{ t('common.empty') }}</p>{% endif %}
+  {% endfor %}
+  <p class="text-small text-muted" style="margin:16px 0 0">
+    ▏{{ t('results.cohort_average') }}<br>{{ t('stats.kinds_note') }}
+  </p>
+{% else %}
+  {{ empty_state(t('stats.not_enough_data'), t('stats.kinds_note'), '/practice' if links else none, t('nav.practice')) }}
+{% endif %}
+{% endmacro %}

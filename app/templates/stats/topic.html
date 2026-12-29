@@ -9,36 +9,38 @@
                  background:{{ topic.color }};margin-right:8px"></span>{{ topic_name }}
   </h1>
 
-  {% if mastery %}
-  <div class="grid grid-4" style="margin:20px 0">
-    {{ stat_tile((mastery.accuracy * 100) | round | int ~ '%', t('stats.accuracy')) }}
-    {{ stat_tile((mastery.recent_accuracy * 100) | round | int ~ '%',
-                 t('stats.trend_up') if mastery.recent_accuracy >= mastery.accuracy else t('stats.trend_down')) }}
-    {{ stat_tile(mastery.questions_seen, t('stats.questions_answered')) }}
-    {{ stat_tile(mastery.avg_seconds | round | int ~ 's', t('stats.avg_time')) }}
+  {% for key, row in kinds %}
+  <h2 style="font-size:19px;margin:24px 0 0">{{ t(key) }}</h2>
+  <div class="grid grid-4" style="margin:12px 0 20px">
+    {{ stat_tile((row.accuracy * 100) | round | int ~ '%', t('stats.accuracy')) }}
+    {{ stat_tile((row.recent_accuracy * 100) | round | int ~ '%',
+                 t('stats.trend_up') if row.recent_accuracy >= row.accuracy else t('stats.trend_down')) }}
+    {{ stat_tile(row.questions_seen, t('stats.questions_answered')) }}
+    {{ stat_tile((row.avg_seconds | round | int ~ ' ' ~ t('common.seconds')) if row.avg_seconds is not none else '—',
+                 t('stats.avg_time')) }}
   </div>
 
-  {% if cohort is not none %}
+  {% if row.cohort_accuracy is not none %}
   <div class="card" style="margin-bottom:20px">
     <div class="row-between" style="margin-bottom:8px">
-      <b>{{ t('results.you') }}</b><b>{{ (mastery.accuracy * 100) | round | int }}%</b>
+      <b>{{ t('results.you') }}</b><b>{{ (row.accuracy * 100) | round | int }}%</b>
     </div>
-    {{ progress(mastery.accuracy) }}
+    {{ progress(row.accuracy) }}
     <div class="row-between" style="margin:14px 0 8px">
       <span class="text-muted">{{ t('results.cohort_average') }}</span>
-      <span class="text-muted">{{ (cohort * 100) | round | int }}%</span>
+      <span class="text-muted">{{ (row.cohort_accuracy * 100) | round | int }}%</span>
     </div>
-    {{ progress(cohort) }}
+    {{ progress(row.cohort_accuracy) }}
   </div>
   {% endif %}
   {% else %}
-    <div class="card">{{ empty_state(t('stats.not_enough_data'), '', '/practice', t('nav.practice')) }}</div>
-  {% endif %}
+    <div class="card" style="margin-bottom:20px">{{ empty_state(t('stats.not_enough_data'), '', '/practice', t('nav.practice')) }}</div>
+  {% endfor %}
 
   <form method="post" action="/practice/start" style="margin-bottom:20px">
     <input type="hidden" name="topic_slug" value="{{ topic.slug }}">
     <input type="hidden" name="count" value="10">
-    <button class="btn btn-primary" type="submit">{{ t('landing.cta.start') }} — {{ topic_name }}</button>
+    <button class="btn btn-primary" type="submit" style="white-space:normal">{{ t('landing.cta.start') }} — {{ topic_name }}</button>
   </form>
 
   {% if rows %}
@@ -55,7 +57,7 @@
             <td class="num"><b class="{{ 'delta-up' if row.correct == row.total else 'delta-down' }}">
               {{ row.correct }}/{{ row.total }}</b></td>
             <td class="num">{{ row.points | points }} / {{ row.max_points | points }}</td>
-            <td class="num text-muted">{{ row.seconds }}s</td>
+            <td class="num text-muted">{{ (row.seconds ~ ' ' ~ t('common.seconds')) if row.seconds is not none else '—' }}</td>
             <td class="text-right">
               <a class="btn btn-sm btn-outline"
                  href="/survival/attempt/{{ row.attempt.id }}/result">{{ t('survival.review') }}</a>
