@@ -335,7 +335,7 @@ def test_own_drafts_can_be_reserved_but_not_published(client, db, topic, people)
     assert reading(client, people["reviewer"], f"/creative/questions/{draft.id}").status_code == 404
 
     sign_in(client, people["creator"])
-    assert "notice=not_approved" in str(client.post(f"{url}/publish").url)
+    assert "notice=not_ready" in str(client.post(f"{url}/publish").url)
     client.post(url, data={"title": "Exam", "mode": "official", "status": "open"})
     db.expire_all()
     assert exam.status is ExamStatus.DRAFT and exam.mode is ExamMode.OFFICIAL

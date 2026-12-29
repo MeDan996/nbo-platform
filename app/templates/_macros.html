@@ -86,6 +86,22 @@
 {% endmacro %}
 
 
+{# Problems of an exam (services/readiness.py) by question. A link only for those who may open it. #}
+{% macro paper_problems(rows, may_edit, t) %}
+<ul class="ready-list">
+  {% for number, question_id, problems in rows %}
+  {% if number %}
+  <li>{% if question_id in may_edit %}<a href="/creative/questions/{{ question_id }}"><b>{{ t('ready.question', number=number) }}</b></a>
+      {% else %}<b>{{ t('ready.question', number=number) }}</b>{% endif %}
+    <ul>{% for p in problems %}<li>{{ p.text(t) }}</li>{% endfor %}</ul></li>
+  {% else %}
+  {% for p in problems %}<li>{{ p.text(t) }}</li>{% endfor %}
+  {% endif %}
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+
 {% macro severity_badge(severity, t) %}
 {% set cls = {'info':'badge-outline','low':'badge-blue','medium':'badge-gold',
               'high':'badge-red','critical':'badge-red'} %}

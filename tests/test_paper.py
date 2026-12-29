@@ -19,6 +19,7 @@ def exam(db):
     topic = make_topic(db)
     questions = [make_question(db, topic=topic, stem=f"Secret stem {i}") for i in range(4)]
     questions[1].question_type = QuestionType.MCQ_SINGLE
+    questions[1].statements[2].is_true = False  # one right option, or it cannot be published
     questions[2].question_type = QuestionType.NUMERIC
     questions[2].answer_spec = {"value": 98765.25, "tolerance": 0, "unit": "mm"}
     questions[3].question_type = QuestionType.SHORT_TEXT

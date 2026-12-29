@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ t('creative.preview') }}: {{ exam.title }}{% endblock %}
+{# The student's page in a frame, because its layout follows the width of its window. #}
+{% block content %}
+{% set inside = '/creative/exams/' ~ exam.id ~ '/preview/page?lang=' ~ shown %}
+<div class="wrap" style="padding-block:14px 24px">
+  <a class="text-small" href="/creative/exams/{{ exam.id }}">← {{ exam.title }}</a>
+  <h1 style="font-size:22px;margin:6px 0 2px">{{ t('creative.preview') }}</h1>
+  <p class="text-small text-muted" style="margin-bottom:10px">{{ t('preview.about') }}
+    {% if exam.shuffle_questions or exam.shuffle_statements %}{{ t('preview.shuffled') }}{% endif %}</p>
+  <div class="row row-wrap" style="gap:8px 18px;margin-bottom:12px">
+    <nav class="row row-wrap" style="gap:6px" aria-label="{{ t('common.language') }}">
+      {% for loc in locales %}
+      <a class="btn btn-sm {{ 'btn-primary' if loc.code == shown else 'btn-outline' }}" data-language
+         {{ 'aria-current=true' if loc.code == shown }}
+         href="/creative/exams/{{ exam.id }}/preview?paper_lang={{ loc.code }}">{{ loc.name }}</a>
+      {% endfor %}
+    </nav>
+    <div class="row preview-widths" style="gap:6px">
+      <button class="btn btn-sm btn-primary" type="button" data-width="full" aria-pressed="true">{{ t('preview.computer') }}</button>
+      <button class="btn btn-sm btn-outline" type="button" data-width="phone" aria-pressed="false">{{ t('preview.phone') }}</button>
+    </div>
+    <a class="text-small" href="{{ inside }}" target="_blank" rel="noopener">{{ t('preview.alone') }}</a>
+  </div>
+  <iframe class="preview-frame" id="preview-frame" src="{{ inside }}" title="{{ t('creative.preview') }}"></iframe>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  (function () {
+    var frame = document.getElementById("preview-frame");
+    var buttons = document.querySelectorAll("[data-width]");
+    function show(width) {
+      frame.classList.toggle("is-phone", width === "phone");
+      buttons.forEach(function (b) {
+        var on = b.dataset.width === width;
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        b.classList.toggle("btn-primary", on);
+        b.classList.toggle("btn-outline", !on);
+      });
+      /* Another language keeps the width. */
+      document.querySelectorAll("[data-language]").forEach(function (a) {
+        a.href = a.href.split("#")[0] + (width === "phone" ? "#phone" : "");
+      });
+    }
+    buttons.forEach(function (b) { b.addEventListener("click", function () { show(b.dataset.width); }); });
+    if (location.hash === "#phone") show("phone");
+  })();
+</script>
+{% endblock %}

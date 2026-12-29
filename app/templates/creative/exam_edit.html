@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import practice_badge, status_badge, known_before, empty_state %}
+{% from "_macros.html" import practice_badge, status_badge, known_before, paper_problems, empty_state %}
 {% block title %}{{ exam.title }}{% endblock %}
 {% block content %}
 <div class="wrap page">
@@ -18,8 +18,9 @@
       {% if user.is_admin and exam.mode != 'practice' %}
       <a class="btn btn-outline" href="/admin/exams/{{ exam.id }}/reserved">{{ t('reserved.link') }}</a>
       {% endif %}
-      <a class="btn btn-outline" href="/survival/{{ exam.slug }}">{{ t('creative.preview') }}</a>
+      <a class="btn btn-outline" href="/survival/{{ exam.slug }}">{{ t('preview.start_page') }}</a>
       {% if can_change %}
+      <a class="btn btn-outline" href="/creative/exams/{{ exam.id }}/preview">{{ t('creative.preview') }}</a>
       <form method="post" action="/creative/exams/{{ exam.id }}/publish" class="inline-form">
         <button class="btn btn-success" type="submit"
                 {{ 'disabled' if not exam.questions }}>{{ t('creative.publish') }}</button>
@@ -30,7 +31,21 @@
   </div>
 
   {% if request.query_params.get('saved') %}<div class="flash flash-success">{{ t('common.save') }} ✓</div>{% endif %}
-  {% if request.query_params.get('notice') == 'not_approved' %}<div class="flash flash-warn">{{ t('reserved.not_approved') }}</div>{% endif %}
+  {% if report %}
+  {% set blocking, warnings = report.blocking, report.warnings %}
+  <section id="ready" class="flash {{ 'flash-error' if blocking else 'flash-success' }}" {{ 'role=alert' if refused and blocking }}>
+    {% if blocking %}
+    <b>{{ t('ready.live_problems') if live else t('ready.refused') if refused else t('ready.not_ready') }}</b>
+    {{ paper_problems(report.by_question(blocking), may_edit, t) }}
+    {% else %}<b>{{ t('ready.ready') }}</b>{% endif %}
+  </section>
+  {% if warnings %}
+  <details class="flash flash-warn" id="ready-warnings" {{ 'open' if warnings | length <= 5 }}>
+    <summary><b>{{ t('ready.warnings', count=warnings | length) }}</b></summary>
+    {{ paper_problems(report.by_question(warnings), may_edit, t) }}
+  </details>
+  {% endif %}
+  {% endif %}
   {% if not can_change %}<div class="flash flash-info">{{ t('reserved.read_only') }}</div>{% endif %}
 
   <form method="post" action="/creative/exams/{{ exam.id }}" id="exam-form">
@@ -123,6 +138,18 @@
             <input id="max_attempts" name="max_attempts" type="number" min="1"
                    value="{{ exam.max_attempts }}"></div>
         </div>
+        <fieldset class="field" style="border:0;padding:0;margin-inline:0">
+          <legend style="font-weight:600;font-size:14px;padding:0;margin-bottom:6px">{{ t('ready.languages') }}</legend>
+          <input type="hidden" name="languages_shown" value="1">
+          {% for loc in locales %}
+          <div class="checkbox" style="margin-bottom:6px">
+            <input type="checkbox" id="language_{{ loc.code }}" name="languages" value="{{ loc.code }}"
+                   {{ 'checked' if loc.code in languages }}>
+            <label for="language_{{ loc.code }}">{{ loc.name }}</label>
+          </div>
+          {% endfor %}
+          <span class="text-small text-muted">{{ t('ready.languages_hint') }}</span>
+        </fieldset>
         <div class="field"><label for="start_spread">{{ t('creative.start_spread') }}</label>
           <input id="start_spread" name="start_spread" type="number" min="0" max="600" value="{{ exam.start_spread }}">
           <span class="text-small text-muted">{{ t('creative.start_spread_hint') }}</span></div>
