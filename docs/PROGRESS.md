@@ -17,7 +17,7 @@ issue, test and migration figures are out of date.
 **State**
 
 - Production (`master`, `1a0653a`, promoted 29 Dec) has everything built so far. The open
-  issues are the plan, #56 to #95. `dev` has issue 68 on top.
+  issues are the plan, #56 to #95. `dev` has issues 67 (code), 68, 76 (half), 79 and 80 on top.
 - Translation calls an Azure OpenAI deployment. All model calls go through
   `app/services/llm.py`; new features that need a model should use it too. The
   owner chose Azure OpenAI over Claude on 13 Dec.
@@ -70,6 +70,16 @@ issue, test and migration figures are out of date.
   version let students download a locked paper while they waited; the owner did not want that,
   and it was removed before it reached production.
 - One small request for saving (issue 65) is in production since 26 Dec.
+- On `dev` since 29 Dec, built together:
+  - Issue 79: a student's figures are added up from the sittings that count. Before, marks of an
+    exam showed in the statistics **before its results were published**.
+  - Issue 80: other people see only the username. Results by topic stay public (owner, 29 Dec).
+  - Issue 76, the checking half: a paper that is not complete cannot be published; preview.
+  - Issue 67, the code: several copies of the site ([SCALING.md](SCALING.md)). Not tried on Railway.
+  - All tests also run on Postgres, here and on GitHub.
+- **Found, not fixed:** numeric and short-text questions have no field for their right answer in the
+  editor, so they cannot be approved or used in an exam.
+- Bulk registration (issue 73) waits for the owner's example of the government's CSV file.
 - On `dev` since 29 Dec: the rush at the start and end (issue 68): a waiting page, starts spread
   over a minute with equal time, and closing sittings nobody handed in.
 - In production since 29 Dec: the control panel for the day of an exam (issue 70). Alerts to phones
@@ -82,7 +92,7 @@ issue, test and migration figures are out of date.
   The owner decides whether that is enough.
 - Issue 75 is in production: an admin should look through the exams for old drafts: their
   questions are reserved now, and closed for practice.
-- 674 tests pass, 2 are skipped. One migration head: `b8c2d3e4f5a7`.
+- 762 tests pass, 2 are skipped. One migration head: `d3a79b4c5e6f`.
 
 **Working on the next issues**
 
