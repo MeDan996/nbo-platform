@@ -26,7 +26,7 @@ from app.models.control import AttemptPresence, ExamAlert, ExamExtraTime, ExamNo
 from app.models.enums import AttemptStatus, ExamMode, ExamStatus
 from app.models.exam import Exam
 from app.models.user import School, User
-from app.services import closing, stats
+from app.services import closing
 
 MOST_MINUTES = 600
 ACTIVE = timedelta(seconds=120)  # the exam page speaks up about every 30 seconds
@@ -184,8 +184,6 @@ def reopen(db: Session, attempt: Attempt, minutes: int) -> None:
         Attempt.exam_id == exam.id, Attempt.user_id == attempt.user_id, WRITING))):
         raise ControlError("live.error_other_running")
 
-    if attempt.graded_at is not None:
-        stats.update_mastery_from_attempt(db, attempt, undo=True)
     db.query(AttemptMetrics).filter_by(attempt_id=attempt.id).delete(synchronize_session=False)
     attempt.status = AttemptStatus.IN_PROGRESS
     attempt.submitted_at = attempt.graded_at = attempt.rank = attempt.percentile = None

@@ -14,13 +14,12 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 
 from app.db import utcnow
-from app.models.analytics import TopicMastery
 from app.models.attempt import Attempt, AttemptAnswer
 from app.models.content import Question, Topic
 from app.models.enums import AttemptStatus, Difficulty, ExamMode, ExamStatus
 from app.models.exam import Exam, ExamQuestion, ExamSection
 from app.responses import redirect
-from app.services import exam_engine
+from app.services import exam_engine, stats
 from app.services.practice_pool import OFFERED
 from app.services.slugs import unique_exam_slug
 from app.services.auth import require_user
@@ -50,9 +49,7 @@ def practice_home(ctx: PageContext = Depends(get_context)):
     if ctx.user is not None:
         mastery = {
             row.topic_id: row
-            for row in ctx.db.scalars(
-                select(TopicMastery).where(TopicMastery.user_id == ctx.user.id)
-            )
+            for row in stats.topic_insights(ctx.db, ctx.user, ctx.locale).practice
         }
         recent = list(
             ctx.db.scalars(
@@ -104,12 +101,9 @@ def _select_questions(
 
     accuracy = 0.5
     if topic is not None:
-        row = ctx.db.scalars(
-            select(TopicMastery).where(
-                TopicMastery.user_id == user_id, TopicMastery.topic_id == topic.id
-            )
-        ).first()
-        if row is not None and row.statements_seen >= 8:
+        known = stats.topic_insights(ctx.db, ctx.user, ctx.locale, topic_id=topic.id)
+        row = next((r for r in known.practice + known.exams if r.statements_seen >= 8), None)
+        if row is not None:
             accuracy = row.recent_accuracy or row.accuracy
 
     target = _target_difficulty(accuracy)

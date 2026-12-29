@@ -69,6 +69,7 @@ class User(Base):
     rated_contests: Mapped[int] = mapped_column(Integer, default=0)
     # Practice-mode mastery, an exponential moving average of accuracy.
     mastery: Mapped[float] = mapped_column(Float, default=0.0)
+    # Both not used since issue #79: the streak is computed when it is shown.
     streak_days: Mapped[int] = mapped_column(Integer, default=0)
     last_active_date: Mapped[datetime | None] = mapped_column(UtcDateTime)
 

@@ -70,13 +70,22 @@ them, do not start again.
   about one question must call `reserved.open_question`; after any change to an exam or its paper
   call `reserved.paper_changed`. `tests/test_reserved.py` walks over every route. Openings are in
   `audit_logs` (`reserved_opened`), once per person, thing and day.
+- **Ready to publish** (`services/readiness.py`, #76): `check(db, exam)` returns what blocks
+  publishing and what only warns; the texts are `ready.<kind>`. Every way to publish an exam must
+  call it. It never closes an exam that is open or scheduled. `Exam.languages` says in which
+  languages a paper must be complete (empty: all). Problem texts never contain text of a question:
+  people who may not open it read them. `key_problems` is also used when a question is approved.
+- **Preview** (`/creative/exams/<id>/preview`): the student's templates and scripts without a
+  sitting. `static/js/preview.js` answers in place of the server: if `exam.js` gets a new request or
+  a new use of `NBO_STORE`, add it there. Only for staff who work on the exam.
 - **Archive** (`/creative/archive`): past papers of any olympiad as templates. 579 IBO
   questions from 2013-2018, filed under eight sections, plus whatever has been imported.
 - **Import** (`/creative/imports`): PDF, Word, Excel, CSV, JSON, Canvas exports, photos. AI
   proposes a plan and reads the questions; code matches keys, checks and finds duplicates;
   a reviewer approves. Design and decisions: [docs/IMPORT_PLAN.md](docs/IMPORT_PLAN.md).
 
-Known gaps: no matching or ordering question type; imported translations of an existing
+Known gaps: **the editor has no field for the right answer of numeric and short-text questions, so
+they cannot be approved**; no page to mark open answers (#88); no matching or ordering question type; imported translations of an existing
 question are not recognised as duplicates; review error messages are in English only.
 
 ## 4. Module 2: exam taking
@@ -125,6 +134,17 @@ question are not recognised as duplicates; review error messages are in English 
   ask only `/survival/<slug>/clock`, which is kept in memory.
 - What counts is when a request **reached the site** (`gate.arrived`), not when its turn came.
   `closing.sweep_next` closes sittings 90 s after their end if their page did not.
+- **Several copies** (#67, [docs/SCALING.md](docs/SCALING.md)): `NBO_ROLE` is `all` (default), `web`
+  or `worker`; `services/background.py` starts what belongs to each. `settings.closing_workers` and
+  its like do not depend on the role. Not yet tried on Railway.
+- Memory of a process may hold only what can be some seconds old in another copy; add new caches to
+  the table in SCALING.md. `wake()` and `paper.forget()` reach only their own process. Files go into
+  the database, never on disk.
+- Migrations and starting data run in `app/release.py` under a lock. The version before still runs
+  on the new tables: only add columns, and drop old ones one version later.
+- PgBouncer runs in transaction mode: no session locks, `SET`, `LISTEN` or temporary tables; only
+  `pg_advisory_xact_lock`. After a change to starting, stopping or background work run
+  `python -m loadtest --copies 4 --stop-copies ...` (docs/LOADTEST.md).
 - A password check takes 64 MB: `gate.PASSWORDS_AT_ONCE` keeps a rush from using up the memory.
 - `services/presence.py`: requests leave a note in memory, a thread writes them every 15 s
   (`attempt_presence`, `site_minutes`) and raises alerts. Never write such things in `/sync`.
@@ -328,6 +348,16 @@ and each opening is logged.
 - Leaderboard of the 100 best by rating, with a filter by school.
 - Organisers see difficulty and discrimination for each question.
 
+- **A student's figures are not stored** (#79). Marking writes what one sitting says about each topic
+  (`attempt_topics`, `Attempt.questions_answered`, `stats.record_topics`); pages add up the sittings
+  that count now: marked, not voided, results published. Never add running totals per student.
+- Every query that shows a student something derived from marks must use `stats._results_of` or
+  `stats.hidden_exams`, or unpublished results leak. Exams and practice are never added up.
+- After a change to what `record_topics` counts, set `attempts.questions_answered` to NULL: the
+  marking thread computes those sittings again. Times of sittings begun before 25 Dec 2026
+  (`stats.TIMES_RIGHT_SINCE`) are left out of averages. `topic_mastery`, `daily_activity` and
+  `users.streak_days` are unused; drop them in a later migration.
+
 ### Weak points
 
 | # | Weak point |
@@ -335,11 +365,10 @@ and each opening is logged.
 | S1 | No comparison by **region**. Schools have a free-text region; a student whose school is not in the list has none |
 | S2 | A student outside the first 100 does not see their position |
 | S3 | Progress is shown in per cent, so an easier exam looks like improvement |
-| S4 | Voiding a sitting does not remove it from topic accuracy or activity |
-| S5 | Practice and exams are mixed in topic accuracy, and so is everyone's baseline |
-| S6 | Fixed on 25 Dec (#63). The student's own statistics page still makes 65 queries |
+| S4-S6 | Settled by #63 and #79 |
 | S7 | Decided on 29 Dec (#80): results by topic are public, but only the **username** is shown, never name, school or grade. Admins see names (`user_chip(..., names=True)`) |
-| S8 | Average times mix figures from before and after the M1 fix |
+| S8 | Settled by #79 |
+| S9 | Closing a rated exam before its results are published changes the rating at once, which hints at the result |
 
 ### GOAL
 

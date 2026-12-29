@@ -39,7 +39,7 @@ def dashboard(ctx: PageContext):
     user = ctx.user
     summary = stats.participant_summary(ctx.db, user)
     insights = stats.topic_insights(ctx.db, user, ctx.locale)
-    strongest, weakest = stats.strengths_and_weaknesses(insights)
+    _, weakest = stats.strengths_and_weaknesses(insights.main)
 
     live = list(
         ctx.db.scalars(
@@ -55,7 +55,6 @@ def dashboard(ctx: PageContext):
         nav="home",
         summary=summary,
         insights=insights,
-        strongest=strongest,
         weakest=weakest,
         open_exams=[e for e in live if e.is_open_at()],
         upcoming=[e for e in live if not e.is_open_at()],
@@ -97,7 +96,6 @@ def profile(username: str, ctx: PageContext = Depends(get_context)):
 
     summary = stats.participant_summary(ctx.db, target)
     insights = stats.topic_insights(ctx.db, target, ctx.locale)
-    strongest, weakest = stats.strengths_and_weaknesses(insights)
     return templates.page(
         ctx,
         "profile.html",
@@ -105,8 +103,6 @@ def profile(username: str, ctx: PageContext = Depends(get_context)):
         profile_user=target,
         summary=summary,
         insights=insights,
-        strongest=strongest,
-        weakest=weakest,
         calendar=stats.activity_calendar(ctx.db, target),
         is_self=ctx.user is not None and ctx.user.id == target.id,
     )

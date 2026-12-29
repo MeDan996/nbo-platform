@@ -283,8 +283,13 @@ def restore_attempt(
     attempt = ctx.db.get(Attempt, attempt_id)
     if attempt is None:
         raise HTTPException(status_code=404, detail="common.not_found")
+    ctx.db.refresh(attempt, with_for_update=True)
+    if attempt.status is not AttemptStatus.VOIDED:  # pressed twice, or never voided
+        return redirect(ctx, f"/admin/attempt/{attempt.id}")
     attempt.status = AttemptStatus.SUBMITTED
     attempt.void_reason = None
+    if attempt.submitted_at is None:  # voided while it was running: now it is marked as it is
+        attempt.submitted_at = min(utcnow(), attempt.expires_at or utcnow())
     closing.figures_changed(ctx.db, attempt.exam_id)
     _audit(ctx, admin, "attempt_restored", "attempt", attempt.id)
     ctx.db.flush()

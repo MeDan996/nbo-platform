@@ -7,13 +7,13 @@ from datetime import timedelta
 import pytest
 
 from app.db import utcnow
-from app.models.analytics import DailyActivity, TopicMastery
+from app.models.analytics import AttemptTopic
 from app.models.attempt import Attempt, AttemptAnswer
 from app.models.control import AttemptPresence, ExamAlert, ExamExtraTime, SiteMinute
 from app.models.enums import AttemptStatus, ExamMode, ExamStatus, Role
 from app.models.security import AuditLog
 from app.models.user import School
-from app.services import control, exam_engine, presence
+from app.services import control, exam_engine, presence, stats
 from tests.conftest import make_exam, make_question, make_topic, make_user, sign_in
 
 
@@ -207,9 +207,8 @@ def test_reopening_a_marked_sitting_counts_it_once(client, db, exam, admin):
 
     def figures():
         db.expire_all()
-        m, d = db.query(TopicMastery).one(), db.query(DailyActivity).one()
-        return (m.questions_seen, m.statements_seen, m.statements_correct, round(m.points_earned, 6),
-                round(m.accuracy, 6), round(m.recent_accuracy, 6), d.questions_answered, round(d.points_earned, 6))
+        row, sitting = db.query(AttemptTopic).one(), db.get(Attempt, attempt.id)
+        return row.questions, row.statements, row.correct, sitting.questions_answered, sitting.raw_score
 
     before = figures()
     sign_in(client, admin)
@@ -219,7 +218,8 @@ def test_reopening_a_marked_sitting_counts_it_once(client, db, exam, admin):
     again = db.get(Attempt, attempt.id)
     assert (again.status, again.submitted_at, again.graded_at, again.raw_score) == (AttemptStatus.IN_PROGRESS, None, None, 0)
     assert any(a.response for a in again.answers)  # nothing that was written is gone
-    assert db.query(TopicMastery).one().questions_seen == 0
+    assert stats.participant_summary(db, again.user).attempts == 0
+    assert not any(day["count"] for day in stats.activity_calendar(db, again.user))
     assert db.query(AuditLog).filter_by(action="attempt_reopened").one().payload["minutes"] == 15
     sign_in(client, again.user)
     assert client.get(f"/survival/attempt/{attempt.id}").status_code == 200

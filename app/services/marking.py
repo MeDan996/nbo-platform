@@ -18,7 +18,7 @@ from app.models.attempt import Attempt
 from app.models.content import Question
 from app.models.enums import AttemptStatus
 from app.models.exam import Exam, ExamQuestion
-from app.services import exam_engine
+from app.services import exam_engine, stats
 
 log = logging.getLogger("nbo")
 
@@ -68,6 +68,30 @@ def mark_next(db: Session, paper: dict[int, list[Question]] | None = None) -> bo
     return True
 
 
+def count_next(db: Session) -> bool:
+    """Compute the topic figures of one sitting that was marked without them: before issue #79,
+    or by the version before while a new one was starting. False if there is none."""
+    query = select(Attempt).where(
+        Attempt.questions_answered.is_(None), Attempt.graded_at.is_not(None))
+    if _failed:
+        query = query.where(Attempt.id.not_in(list(_failed)))
+    attempt = db.scalars(
+        query.order_by(Attempt.id.desc()).limit(1).with_for_update(skip_locked=True)
+    ).first()
+    if attempt is None:
+        db.rollback()
+        return False
+    attempt_id = attempt.id
+    try:
+        stats.record_topics(db, attempt)
+        db.commit()
+    except Exception:
+        db.rollback()
+        _failed[attempt_id] = time.monotonic() + RETRY_SECONDS
+        log.exception("could not compute the topics of attempt %s", attempt_id)
+    return True
+
+
 def mark_exam(db: Session, exam: Exam, step=lambda name: None) -> int:
     """Mark whatever is still waiting in one exam, now. Returns how many could not be marked.
 
@@ -110,7 +134,7 @@ def start(session_factory) -> threading.Thread:
                     paper: dict = {}
                     # A session for a hundred sittings, so that it does not grow for ever.
                     for _ in range(100):
-                        busy = mark_next(db, paper)
+                        busy = mark_next(db, paper) or count_next(db)
                         if not busy or _stop.is_set():
                             break
                         # Students who are still submitting go first.

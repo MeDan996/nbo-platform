@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "_macros.html" import stat_tile, accuracy_bar, activity_calendar, rating_badge %}
+{% from "_macros.html" import activity_calendar, rating_badge %}
+{% from "stats/_figures.html" import summary_tiles, topic_figures %}
 {% block title %}{{ profile_user.username }}{% endblock %}
 {% block content %}
 <div class="wrap page">
@@ -22,27 +23,17 @@
     </div>
   </div>
 
-  <div class="grid grid-4" style="margin:20px 0">
-    {{ stat_tile(summary.rating, t('stats.rating'), none, tier_for(summary.rating)[1]) }}
-    {{ stat_tile((summary.accuracy * 100) | round | int ~ '%', t('stats.accuracy')) }}
-    {{ stat_tile(summary.attempts, t('landing.stat.attempts')) }}
-    {{ stat_tile(summary.streak_days, t('stats.streak')) }}
-  </div>
+  {{ summary_tiles(summary, t) }}
 
   <div class="grid grid-2">
     <div class="card">
       <h2 style="font-size:19px">{{ t('stats.by_topic') }}</h2>
-      <div class="bars">
-        {% for row in insights %}
-          {{ accuracy_bar(row.name, row.accuracy, row.cohort_accuracy, row.color, none, row.statements_seen) }}
-        {% else %}
-          <p class="text-muted">{{ t('stats.not_enough_data') }}</p>
-        {% endfor %}
-      </div>
+      {{ topic_figures(insights, t, links=false) }}
     </div>
     <div class="card">
       <h2 style="font-size:19px">{{ t('stats.activity') }}</h2>
       {{ activity_calendar(calendar) }}
+      <p class="text-small text-muted" style="margin:10px 0 0">{{ t('landing.stat.attempts') }}: {{ summary.attempts }}</p>
     </div>
   </div>
 </div>

@@ -7,7 +7,7 @@ import random
 import pytest
 from sqlalchemy import event
 
-from app.models.analytics import TopicMastery
+from app.models.analytics import AttemptTopic
 from app.models.attempt import Attempt, AttemptEvent
 from app.models.enums import AttemptStatus, EventKind, ExamMode, Role
 from app.models.security import CheatFlag
@@ -52,6 +52,9 @@ def test_submitting_leaves_the_marking_for_later(db, exam):
 
     assert marking.mark_next(db) is True
     assert attempt.graded_at and attempt.raw_score == 10
+    assert stats.participant_summary(db, attempt.user).attempts == 0  # not published yet
+    exam.show_feedback_immediately = True
+    db.commit()
     assert stats.participant_summary(db, attempt.user).best_percent == 100
     assert marking.mark_next(db) is False
 
@@ -74,32 +77,32 @@ def test_everyone_does_the_same_work_to_submit(db, exam):
 
 def test_a_failure_half_way_loses_nothing_and_counts_nothing_twice(db, exam, monkeypatch):
     first, second = sit(db, exam, "first"), sit(db, exam, "second")
-    real = stats.update_mastery_from_attempt
+    real = stats.record_topics
 
     def breaks(session, attempt):
         real(session, attempt)
         if attempt.id == first.id:
             raise RuntimeError("the server was switched off")
 
-    monkeypatch.setattr(stats, "update_mastery_from_attempt", breaks)
+    monkeypatch.setattr(stats, "record_topics", breaks)
     assert marking.mark_next(db) is True
     db.expire_all()
     assert first.graded_at is None and first.raw_score == 0
-    assert db.query(TopicMastery).count() == 0
+    assert db.query(AttemptTopic).count() == 0
 
     assert marking.mark_next(db) is True  # the next one is not held up
     assert second.graded_at is not None
     assert marking.mark_next(db) is False
 
-    monkeypatch.setattr(stats, "update_mastery_from_attempt", real)
+    monkeypatch.setattr(stats, "record_topics", real)
     marking._failed.clear()  # as after a restart
     assert marking.mark_next(db) is True
     db.expire_all()
     assert first.raw_score == 10
-    row = db.query(TopicMastery).filter_by(user_id=first.user_id).one()
-    assert row.statements_seen == 40
+    row = db.query(AttemptTopic).filter_by(attempt_id=first.id).one()
+    assert row.statements == 40
     assert exam_engine.mark_attempt(db, first) is False
-    assert row.statements_seen == 40
+    assert db.query(AttemptTopic).filter_by(attempt_id=first.id).one().statements == 40
 
 
 def test_submitting_twice_closes_it_once(client, db, exam):
@@ -149,4 +152,5 @@ def test_an_unmarked_voided_sitting_gets_marks_but_no_topic_figures(db, exam):
     exam_engine.void_attempt(db, attempt, "x")
     db.commit()
     assert marking.mark_next(db) is True
-    assert attempt.raw_score == 10 and db.query(TopicMastery).count() == 0
+    found = stats.topic_insights(db, attempt.user)
+    assert attempt.raw_score == 10 and not found.exams and not found.practice
