@@ -14,7 +14,7 @@ import threading
 from datetime import timedelta
 
 from sqlalchemy import exists, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, lazyload
 
 from app.config import settings
 from app.db import utcnow
@@ -30,6 +30,8 @@ LEASE = timedelta(minutes=5)
 MAX_TRIES = 3
 REFRESH = timedelta(minutes=5)
 IDLE_SECONDS = 15.0
+SWEEP_AFTER = timedelta(seconds=90)
+SWEEP_AT_ONCE = 100
 
 _stop = threading.Event()
 _wake = threading.Event()
@@ -115,6 +117,29 @@ def close_next(db: Session) -> bool:
 
 
 # --------------------------------------------------------------------------- #
+# Sittings that nobody handed in
+# --------------------------------------------------------------------------- #
+def sweep_next(db: Session) -> bool:
+    """Close sittings whose time is over and whose page did not do it: a flat battery, a lost
+    connection. Not at once: the page does it itself, with the last answers."""
+    late = list(db.scalars(
+        select(Attempt)
+        .join(Exam, Exam.id == Attempt.exam_id)
+        .where(
+            Exam.mode != ExamMode.PRACTICE, Attempt.status == AttemptStatus.IN_PROGRESS,
+            Attempt.expires_at < utcnow() - SWEEP_AFTER,
+        )
+        .options(lazyload(Attempt.answers))
+        .order_by(Attempt.id).limit(SWEEP_AT_ONCE)
+        .with_for_update(skip_locked=True, of=Attempt)
+    ))
+    for attempt in late:
+        exam_engine.submit_attempt(db, attempt, auto=True)
+    db.commit()
+    return len(late) == SWEEP_AT_ONCE
+
+
+# --------------------------------------------------------------------------- #
 # Figures that follow by themselves
 # --------------------------------------------------------------------------- #
 def refresh_next(db: Session) -> bool:
@@ -189,7 +214,7 @@ def start(session_factory) -> threading.Thread:
     def loop() -> None:
         while not _stop.is_set():
             busy = False
-            for work in (close_next, refresh_next):
+            for work in (close_next, sweep_next, refresh_next):
                 try:
                     with session_factory() as db:
                         busy = work(db) or busy

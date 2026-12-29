@@ -570,6 +570,9 @@ window.NBO_EXAM = function (openedAt, data, fill) {
     if (submitted) return;
     remaining = Math.ceil((endsAt - performance.now()) / 1000);
     renderTimer();
+    /* A few seconds before the end, not in everybody's last one: what is being typed now. */
+    if (remaining > lastCall) called = false;
+    else if (!called && !finishing) { called = true; if (shown) persist(cards[current]); }
     maybeWarn();
     if (remaining <= 0) autoSubmit();
   }, 1000);
@@ -776,6 +779,8 @@ window.NBO_EXAM = function (openedAt, data, fill) {
   var tries = 0;
   var retryTimer = null;
   var timeUp = false;
+  var lastCall = 4 + Math.floor(Math.random() * 6);
+  var called = false;
   var asked = false;       /* the student has pressed Submit */
 
   function finish(byTime) {
@@ -825,6 +830,8 @@ window.NBO_EXAM = function (openedAt, data, fill) {
   function trySubmit() {
     clearTimeout(retryTimer);
     if (submitted || !finishing || submission) return;
+    /* A save on its way was sent before the end and counts. It must not be overtaken. */
+    if (busy) { retryTimer = setTimeout(trySubmit, 100); return; }
     var control = window.AbortController ? new AbortController() : { abort: function () {} };
     submission = control;
     var giveUp = setTimeout(function () { control.abort(); }, 40000);

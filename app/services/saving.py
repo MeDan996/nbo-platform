@@ -91,11 +91,14 @@ def _attempt_row(db: Session, attempt_id: int, session: dict | None):
 
 def save(
     db: Session, attempt_id: int, session: dict | None, answers, events, ip: str,
-    most: int = MAX_ANSWERS,
+    most: int = MAX_ANSWERS, arrived: datetime | None = None,
 ) -> Saved:
-    """Store what is new, at most `most` answers. Commits."""
+    """Store what is new, at most `most` answers. Commits.
+
+    What counts is when the request reached the site (`arrived`, see gate.py), not when its turn
+    came: at the end of a large exam many wait for a few seconds."""
     row = _attempt_row(db, attempt_id, session)
-    now = utcnow()
+    now = arrived or utcnow()
     answers = [a for a in answers if isinstance(a, dict)][:most] if isinstance(answers, list) else []
     events = events if isinstance(events, list) else []
 

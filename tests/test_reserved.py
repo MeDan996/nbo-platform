@@ -494,8 +494,8 @@ def test_students_sit_and_review_as_before(client, db, topic, people):
     client.post(f"/survival/attempt/{attempt.id}/submit")
     result = f"/survival/attempt/{attempt.id}/result"
     assert SECRET not in client.get(result).text
-    exam.closes_at = utcnow() - timedelta(minutes=1)
-    db.commit()
+    exam.closes_at = utcnow() - timedelta(minutes=5)
+    db.commit()  # long enough for those who started in the first minutes, see Exam.full_time_end
     assert SECRET in client.get(result).text
     assert SECRET in client.get("/stats").text
     assert SECRET in client.get(f"/stats/topic/{topic.slug}").text

@@ -34,11 +34,12 @@ settings.presence_workers = 0
 @pytest.fixture(autouse=True)
 def _fresh_figures():
     """The baseline of all students is kept for minutes, and each test has other students."""
-    from app.services import control, paper, stats
+    from app.services import control, exam_engine, paper, stats
 
     stats._baseline.clear()
     paper.forget()
     control.forget()
+    exam_engine._openings.clear()
 
 
 @pytest.fixture()

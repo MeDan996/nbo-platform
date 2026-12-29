@@ -41,7 +41,7 @@ them, do not start again.
 
 1. Work on `dev`. `master` receives only merges from `dev`, and only when the owner says
    "promote".
-2. Every change has tests: `uv run pytest` (649 pass, 2 skipped). GitHub runs them on push.
+2. Every change has tests: `uv run pytest` (674 pass, 2 skipped). GitHub runs them on push.
 3. Every text a user sees goes into all three locale files. Edit the JSON files;
    `scripts/build_locales.py` is out of date.
 4. A schema change needs an Alembic migration that works on Postgres with existing data.
@@ -118,6 +118,14 @@ question are not recognised as duplicates; review error messages are in English 
   `ExamExtraTime` says who gets time, `Attempt.extra_minutes` what is in the deadline already.
   Read the top of `control.py` before you change the order of its locks. `Exam.latest_end` holds
   the results back while somebody is writing: call `set_latest_end` when a deadline changes.
+- **Start and end** (issue #68): before `opens_at` the exam page is a waiting page
+  (`static/js/waiting.js`) that starts the exam by itself, each student after their own delay
+  (`exam_engine.own_delay`, `Exam.start_spread`). Whoever starts until `Exam.join_until` gets
+  `Exam.full_time`, also beyond `closes_at`; `results_released` waits for them. Waiting pages may
+  ask only `/survival/<slug>/clock`, which is kept in memory.
+- What counts is when a request **reached the site** (`gate.arrived`), not when its turn came.
+  `closing.sweep_next` closes sittings 90 s after their end if their page did not.
+- A password check takes 64 MB: `gate.PASSWORDS_AT_ONCE` keeps a rush from using up the memory.
 - `services/presence.py`: requests leave a note in memory, a thread writes them every 15 s
   (`attempt_presence`, `site_minutes`) and raises alerts. Never write such things in `/sync`.
 - A page whose clock runs out submits with `by_time`; the server may answer that there is time left.

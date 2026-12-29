@@ -1,7 +1,7 @@
 """Exams: the assembled paper, its sections, and who may sit it."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -40,6 +40,10 @@ DEFAULT_ANTICHEAT_POLICY: dict = {
 }
 
 
+# Longer than the spread, because the site can be busy at the start.
+JOIN_MINUTES = 2
+
+
 class Exam(Base):
     __tablename__ = "exams"
 
@@ -59,6 +63,8 @@ class Exam(Base):
     duration_minutes: Mapped[int] = mapped_column(Integer, default=195)  # IBO Part A: 3h15
     opens_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     closes_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    # Students who wait for the opening start spread over so many seconds, not all at once.
+    start_spread: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
     results_visible_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # Until when somebody with extra time may be writing, if that is after `closes_at`.
     # Kept up to date by control.set_latest_end.
@@ -130,6 +136,30 @@ class Exam(Base):
     def question_count(self) -> int:
         return self._on_paper()[0]
 
+    @property
+    def join_until(self) -> datetime | None:
+        """Whoever starts until then has not come late: the site made them wait their turn."""
+        if not self.opens_at or self.mode is ExamMode.PRACTICE:
+            return None
+        spread = 60 if self.start_spread is None else self.start_spread
+        return self.opens_at + timedelta(seconds=spread, minutes=JOIN_MINUTES)
+
+    @property
+    def full_time(self) -> timedelta:
+        """What somebody has who starts in the first second."""
+        time = timedelta(minutes=self.duration_minutes)
+        if self.opens_at and self.closes_at:
+            time = min(time, max(timedelta(0), self.closes_at - self.opens_at))
+        return time
+
+    @property
+    def full_time_end(self) -> datetime | None:
+        """When the last of those are done, if that is after the exam closes."""
+        if not (self.closes_at and self.join_until):
+            return None
+        end = self.join_until + self.full_time
+        return end if end > self.closes_at else None
+
     def is_open_at(self, when: datetime | None = None) -> bool:
         when = when or utcnow()
         if self.status not in (ExamStatus.OPEN, ExamStatus.SCHEDULED):
@@ -144,7 +174,8 @@ class Exam(Base):
         when = when or utcnow()
         if self.mode is ExamMode.PRACTICE or self.show_feedback_immediately:
             return True
-        if self.latest_end and when < self.latest_end:
+        last = max((end for end in (self.latest_end, self.full_time_end) if end), default=None)
+        if last and when < last:
             return False  # somebody is still writing, and must not hear the answers
         if self.results_visible_at:
             return when >= self.results_visible_at

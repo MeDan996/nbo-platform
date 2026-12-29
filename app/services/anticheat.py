@@ -200,8 +200,11 @@ def check_exam_access(
     ip: str,
     fingerprint: str | None,
     browser: str | None = None,
+    ahead: bool = False,
 ) -> AccessDecision:
     """Decide whether `user` may start (or resume) `exam` from this IP/device.
+
+    `ahead`: whether they may once it opens, if that is still to come.
 
     `browser` is the random mark of the browser, see `auth.browser_mark`."""
     context = {"ip": ip, "fingerprint": fingerprint}
@@ -209,7 +212,7 @@ def check_exam_access(
     if user.is_banned:
         return AccessDecision(False, "account_banned", "account_banned", context)
 
-    if not exam.is_open_at():
+    if not exam.is_open_at(max(utcnow(), exam.opens_at) if ahead and exam.opens_at else None):
         return AccessDecision(False, "exam_closed", "exam_not_open", context)
 
     if exam.allowed_grades and user.grade not in exam.allowed_grades:

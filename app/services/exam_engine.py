@@ -8,6 +8,8 @@ what it should have been shown.
 from __future__ import annotations
 
 import random
+import time
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -67,6 +69,42 @@ def _build_question_order(exam: Exam, entries: list[paper.Entry], seed: int) -> 
     return order
 
 
+# How long until an exam opens, for the pages that wait for it.
+_openings: dict[str, tuple[float, datetime | None]] = {}
+OPENING_SECONDS = 10.0
+
+
+def ms_until(when: datetime | None) -> int:
+    return max(0, int((when - utcnow()).total_seconds() * 1000)) if when else 0
+
+
+def opens_in(exam: Exam) -> int:
+    """Milliseconds until an exam that is planned opens; 0 if it is open, over or a draft."""
+    planned = exam.status in (ExamStatus.OPEN, ExamStatus.SCHEDULED)
+    return ms_until(exam.opens_at) if planned else 0
+
+
+def opening(db: Session, slug: str) -> datetime | None:
+    """When an exam opens, at most some seconds old. None if there is nothing to wait for."""
+    kept = _openings.get(slug)
+    if kept is None or kept[0] < time.monotonic():
+        when = db.scalar(select(Exam.opens_at).where(
+            Exam.slug == slug, Exam.mode != ExamMode.PRACTICE,
+            Exam.status.in_([ExamStatus.OPEN, ExamStatus.SCHEDULED]),
+        ))
+        if len(_openings) > 1000:  # somebody is trying addresses
+            _openings.clear()
+        kept = _openings[slug] = (time.monotonic() + OPENING_SECONDS, when)
+    return kept[1]
+
+
+def own_delay(exam: Exam, user: User) -> int:
+    """After how many milliseconds a waiting student starts. Always the same for one student, so
+    that loading the page again wins nothing."""
+    spread = (exam.start_spread or 0) * 1000
+    return zlib.crc32(f"{exam.id}:{user.id}".encode()) % spread if spread else 0
+
+
 def start_attempt(
     db: Session,
     user: User,
@@ -112,6 +150,9 @@ def start_attempt(
         # The window closing always wins: starting late shortens your sitting,
         # exactly as arriving late to the hall would.
         deadline = min(deadline, exam.closes_at)
+        if exam.join_until and now <= exam.join_until:
+            # Not late: starts are spread, and everybody gets the same time.
+            deadline = max(deadline, now + exam.full_time)
 
     entries = paper.outline(db, exam)
     attempt = Attempt(
@@ -339,6 +380,9 @@ def submit_attempt(db: Session, attempt: Attempt, auto: bool = False, ip: str = 
 
     attempt.status = AttemptStatus.EXPIRED if auto else AttemptStatus.SUBMITTED
     attempt.submitted_at = utcnow()
+    if auto and attempt.expires_at:
+        # The site may come to it later; the sitting was over when the time was.
+        attempt.submitted_at = min(attempt.submitted_at, attempt.expires_at)
     ip = ip or (attempt.ip_address or "")
     db.add(
         AttemptEvent(

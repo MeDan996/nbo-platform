@@ -149,7 +149,7 @@ def set_latest_end(db: Session, exam: Exam) -> None:
             most(ExamExtraTime.user_id.is_(None), ExamExtraTime.school_id.is_(None))
             + most(ExamExtraTime.school_id.is_not(None)) + most(ExamExtraTime.user_id.is_not(None))
         )
-        end = exam.closes_at + timedelta(minutes=extra)
+        end = max(exam.closes_at, exam.full_time_end or exam.closes_at) + timedelta(minutes=extra)
         last = max(end, last) if last else end
         if last <= exam.closes_at:
             last = None

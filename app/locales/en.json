@@ -204,6 +204,8 @@
   "creative.review_comment": "Comment for the author",
   "creative.save_draft": "Save draft",
   "creative.source": "Source",
+  "creative.start_spread": "Spread the starts over (seconds)",
+  "creative.start_spread_hint": "Students who wait for the opening start one after another, so that the site is not overloaded. Everybody who starts in the first minutes gets the full time, also beyond the closing time. 0 for a small group.",
   "creative.statement_text": "Statement",
   "creative.statements": "Statements",
   "creative.stem": "Question text",
@@ -905,5 +907,16 @@
   "tokens.state.expired": "Expired",
   "tokens.state.revoked": "Revoked",
   "tokens.title": "API tokens",
-  "tokens.token": "Token"
+  "tokens.token": "Token",
+  "waiting.days": "{count} days",
+  "waiting.keep_open": "Keep this page open. The exam opens in it by itself.",
+  "waiting.now": "Opening your exam. Your time has not started yet.",
+  "waiting.offline": "No connection. Check your internet. The countdown goes on.",
+  "waiting.ready": "You are ready. There is nothing to press.",
+  "waiting.sign_in_early": "Sign in well before the exam starts, then wait on this page.",
+  "waiting.signed_out": "You are signed out. Reload the page and sign in again now.",
+  "waiting.soon": "Starting in less than a minute. Keep this page open.",
+  "waiting.spread": "Students start one after another within {count} seconds. Everybody has the same time: yours begins when your exam opens.",
+  "waiting.title": "The exam starts in",
+  "waiting.trying": "The site is busy or the connection is poor. We keep trying, do not close the page."
 }

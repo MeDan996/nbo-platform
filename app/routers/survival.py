@@ -8,10 +8,11 @@ from collections import defaultdict
 from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, lazyload
 
 from app.config import settings
 from app.db import get_db, utcnow
+from app.gate import arrived
 from app.models.attempt import Attempt
 from app.models.enums import AttemptStatus, EventKind, ExamMode, ExamStatus
 from app.models.exam import Exam
@@ -33,8 +34,10 @@ def _get_exam(ctx: PageContext, slug: str) -> Exam:
     return exam
 
 
-def _get_attempt(ctx: PageContext, attempt_id: int) -> Attempt:
-    attempt = ctx.db.get(Attempt, attempt_id)
+def _get_attempt(ctx: PageContext, attempt_id: int, light: bool = False) -> Attempt:
+    """`light`: without reading the answers, for requests that everybody makes at once."""
+    options = [lazyload(Attempt.answers)] if light else []
+    attempt = ctx.db.get(Attempt, attempt_id, options=options)
     if attempt is None:
         raise HTTPException(status_code=404, detail="common.not_found")
     if ctx.user is None or (
@@ -106,8 +109,10 @@ def exam_detail(slug: str, ctx: PageContext = Depends(get_context)):
             )
         )
         decision = anticheat.check_exam_access(
-            ctx.db, ctx.user, exam, ctx.ip, ctx.fingerprint, ctx.browser
+            ctx.db, ctx.user, exam, ctx.ip, ctx.fingerprint, ctx.browser, ahead=True
         )
+    # A student who may take part and is early: the page waits and starts the exam by itself.
+    waiting = bool(decision and not decision.denied and exam_engine.opens_in(exam) > 0)
     return templates.page(
         ctx,
         "survival/detail.html",
@@ -115,6 +120,9 @@ def exam_detail(slug: str, ctx: PageContext = Depends(get_context)):
         exam=exam,
         my_attempts=my_attempts,
         decision=decision,
+        waiting=waiting,
+        opens_in_ms=exam_engine.opens_in(exam),
+        own_delay=exam_engine.own_delay(exam, ctx.user) if waiting else 0,
         results_released=exam.results_released(),
     )
 
@@ -122,6 +130,20 @@ def exam_detail(slug: str, ctx: PageContext = Depends(get_context)):
 # --------------------------------------------------------------------------- #
 # Starting
 # --------------------------------------------------------------------------- #
+@router.get("/{slug}/clock")
+def clock(request: Request, slug: str, db: Session = Depends(get_db)):
+    """For the waiting pages: how long until the exam opens. All of them ask every few minutes,
+    so that it is kept in memory and nothing about the student is read."""
+    opens = exam_engine.opening(db, slug)
+    if opens is None:
+        raise HTTPException(status_code=404, detail="common.not_found")
+    token = request.cookies.get(settings.session_cookie)
+    return JSONResponse(
+        {"opens_in_ms": exam_engine.ms_until(opens), "signed_in": bool(token and read_session(token))},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.post("/{slug}/start")
 def start(
     request: Request,
@@ -129,14 +151,21 @@ def start(
     ctx: PageContext = Depends(get_context),
     confirm: str = Form(""),
 ):
+    by_itself = "application/json" in request.headers.get("accept", "")  # the waiting page
+    if by_itself and ctx.user is None:
+        return JSONResponse({"error": "signed_out"}, status_code=401)
     user = require_user(ctx.user)
     exam = _get_exam(ctx, slug)
+    if by_itself and exam_engine.opens_in(exam) > 0:  # its clock was wrong, or it was postponed
+        return JSONResponse({"opens_in_ms": exam_engine.opens_in(exam)})
 
     decision = anticheat.check_exam_access(
         ctx.db, user, exam, ctx.ip, ctx.fingerprint, ctx.browser
     )
     if decision.denied:
         anticheat.record_denial(ctx.db, user, exam, decision)
+        if by_itself:
+            return JSONResponse({"redirect": f"/survival/{exam.slug}"})
         return templates.page(
             ctx,
             "survival/denied.html",
@@ -148,6 +177,8 @@ def start(
 
     if decision.context.get("browser_used_by_other") and not confirm:
         # The page asks the student to confirm that they are signed in as themselves.
+        if by_itself:
+            return JSONResponse({"redirect": f"/survival/{exam.slug}"})
         return redirect(ctx, f"/survival/{exam.slug}")
 
     attempt = exam_engine.start_attempt(
@@ -160,7 +191,8 @@ def start(
         screen=request.headers.get("x-nbo-screen"),
         browser=ctx.browser,
     )
-    return redirect(ctx, f"/survival/attempt/{attempt.id}")
+    response = redirect(ctx, f"/survival/attempt/{attempt.id}")  # commits
+    return JSONResponse({"redirect": response.headers["location"]}) if by_itself else response
 
 
 # --------------------------------------------------------------------------- #
@@ -217,7 +249,7 @@ def player(attempt_id: int, ctx: PageContext = Depends(get_context)):
 def questions(request: Request, attempt_id: int, ctx: PageContext = Depends(get_context)):
     """The questions, for one student who has started. There is no other way to get them, and
     nothing on the way may keep a copy."""
-    attempt = _get_attempt(ctx, attempt_id)
+    attempt = _get_attempt(ctx, attempt_id, light=True)
     if attempt.status is not AttemptStatus.IN_PROGRESS:
         raise HTTPException(status_code=409, detail="attempt_not_live")
     _note_reading(ctx, attempt)
@@ -242,7 +274,7 @@ def sync(
     try:
         saved = saving.save(
             db, attempt_id, read_session(token) if token else None,
-            payload.get("answers"), payload.get("events"), client_ip(request),
+            payload.get("answers"), payload.get("events"), client_ip(request), arrived=arrived(request),
         )
     except saving.NotYours as refusal:
         # Not an HTTPException: that would send a signed-out page the login form, with status 200.
@@ -362,7 +394,7 @@ def submit(
     The exam page asks for JSON, because it repeats this until it hears an answer.
     """
     by_time = _save_unsent(request, ctx, attempt_id, payload) if payload else False
-    attempt = _get_attempt(ctx, attempt_id)
+    attempt = _get_attempt(ctx, attempt_id, light=True)
     _own_attempt(ctx, attempt)
     left = attempt.seconds_remaining(utcnow())
     if by_time and attempt.is_live and left > 5:
@@ -391,6 +423,7 @@ def _save_unsent(request: Request, ctx: PageContext, attempt_id: int, payload: s
             ctx.db, attempt_id, read_session(token) if token else None,
             unsent.get("answers"), unsent.get("events"), ctx.ip,
             most=1000,  # a whole paper, if there was no connection all the time
+            arrived=arrived(request),
         )
     except saving.NotYours as refusal:
         raise HTTPException(status_code=refusal.status, detail="common.forbidden")

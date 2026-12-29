@@ -123,6 +123,9 @@
             <input id="max_attempts" name="max_attempts" type="number" min="1"
                    value="{{ exam.max_attempts }}"></div>
         </div>
+        <div class="field"><label for="start_spread">{{ t('creative.start_spread') }}</label>
+          <input id="start_spread" name="start_spread" type="number" min="0" max="600" value="{{ exam.start_spread }}">
+          <span class="text-small text-muted">{{ t('creative.start_spread_hint') }}</span></div>
         {% for field, label in [('opens_at', t('survival.opens_at')), ('closes_at', t('survival.closes_at')),
                                 ('results_visible_at', t('admin.publish_results'))] %}
         <div class="field"><label for="{{ field }}">{{ label }}</label>

@@ -19,6 +19,19 @@
 - Closing the exam while students are writing ends it for them. The site asks first.
 - Every action is in the audit log.
 
+## Before and at the start
+
+- Set the opening time, the closing time (opening plus duration) and "Spread the starts over": 60
+  seconds for a large round, 0 for a small group.
+- Ask students to **sign in the evening before or at least an hour early**: a sign-in lasts 24
+  hours. Checking passwords is slow on purpose, about 16 a second on a 4-core machine, so 20,000
+  need about 20 minutes. Then they wait on the page of the exam, which opens it by itself.
+- Whoever starts within the spread plus 2 minutes gets the full time, also beyond the closing time.
+  Whoever comes later has until the closing time.
+- To postpone, change the opening and closing time in the editor. Waiting pages notice within
+  about 4 minutes, and at the latest when they try to start.
+- Sittings that nobody handed in are closed by the site about 2 minutes after their end.
+
 ## Alerts on phones
 
 The panel always shows alerts. To get them in Telegram as well, once:

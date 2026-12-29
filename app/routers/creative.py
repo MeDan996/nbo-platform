@@ -1149,6 +1149,8 @@ async def save_exam(exam_id: int, request: Request, ctx: PageContext = Depends(g
     try:
         exam.duration_minutes = max(1, min(1440, int(form.get("duration_minutes") or 195)))
         exam.max_attempts = max(1, min(20, int(form.get("max_attempts") or 1)))
+        if form.get("start_spread") not in (None, ""):
+            exam.start_spread = max(0, min(600, int(form["start_spread"])))
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="bad_request")
 
