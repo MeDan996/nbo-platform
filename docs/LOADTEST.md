@@ -27,6 +27,8 @@ Use a new database for each run.
 | `--offline` | 0.1 | Share of students who lose their connection once for 1 to 5 minutes |
 | `--finished` | 0 | Sittings that are over before the test, for work that grows with their number |
 | `--workers` | 1 | Processes of the copy of the site |
+| `--copies` | 1 | Copies of the site behind a small balancer, with a background service of their own, as in [SCALING.md](SCALING.md) |
+| `--stop-copies` | | In the middle, tell one copy to stop and kill another. Both start again after 10 s. Needs 3 copies |
 | `--processes` | 2 | Processes that imitate students |
 | `--save` | | Write the report to a file, and the numbers to a `.json` beside it |
 
@@ -51,6 +53,8 @@ heavy test for an attack: tell them beforehand.
 
 - **Passed** means: everyone submitted, no answer was lost, no request failed, and 95% of
   answers were safe within 1 second of the student giving them.
+- With `--stop-copies`, connections that broke are listed but do not count. Errors that the site
+  answered with, and lost answers, do.
 - At a high `--speed` waiting answers join into one request more often than in life, so an
   overloaded site looks better than it is. See [saving](loadtest/2026-12-26-saving.md).
 - "From an answer to it being safe" is what matters to a student. It includes waiting behind
@@ -61,6 +65,15 @@ heavy test for an attack: tell them beforehand.
 
 Run the old and the new code in turn on the same machine, twice. A shared machine can be twice
 as slow on another day, so a comparison with an older report proves nothing.
+
+## Several copies
+
+```bash
+NBO_REQUEST_SLOTS=8 uv run python -m loadtest --copies 4 --stop-copies --students 1000 --speed 10 --exam-minutes 15 --sign-in-minutes 3 --rush-minutes 2 --database postgresql://user:password@localhost/nbo_loadtest
+```
+
+Copies x (`NBO_REQUEST_SLOTS` + 2) + 10 has to stay below the limit of Postgres. The ports after `--port`
+are used too, one for each copy and one for the background service. [First results](loadtest/2026-12-29-copies.md).
 
 ## What it does not show
 

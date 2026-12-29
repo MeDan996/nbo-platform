@@ -45,7 +45,9 @@ def merge(parts: list[dict]) -> dict:
             "unchecked": unchecked}
 
 
-def summarise(parts: list[dict], students: int, imitated: int) -> dict:
+def summarise(parts: list[dict], students: int, imitated: int, broken_is_fine: bool = False) -> dict:
+    """`broken_is_fine`: copies of the site were stopped on purpose, so connections broke. Errors
+    that the site itself answered with still count."""
     data = merge(parts)
     table = {}
     for kind in KINDS:
@@ -66,12 +68,13 @@ def summarise(parts: list[dict], students: int, imitated: int) -> dict:
         for what, v in data["waits"].items()
     }
     submitted = data["outcomes"].get("submitted", 0)
-    errors = sum(sum(row["problems"].values()) for row in table.values())
+    errors = sum(count for row in table.values() for why, count in row["problems"].items()
+                 if why.isdigit() or not broken_is_fine)
     safe = waits.get(SAFE, {}).get("p95")
     return {
         "students": students, "imitated": imitated, "requests": table, "waits": waits,
         "outcomes": dict(data["outcomes"]), "lost_answers": data["lost"],
-        "unchecked": data["unchecked"], "errors": errors,
+        "unchecked": data["unchecked"], "errors": errors, "copies_stopped": broken_is_fine,
         "tester_late_p95": round(percentile(data["late"], 0.95), 3),
         "passed": submitted == imitated and data["lost"] == 0 and data["unchecked"] == 0 and errors == 0
         and safe is not None and safe < 1,
@@ -81,7 +84,9 @@ def summarise(parts: list[dict], students: int, imitated: int) -> dict:
 def as_text(result: dict, about: str) -> str:
     lines = [f"# Load of {result['students']:,} students", "", about, "",
              "**" + ("PASSED" if result["passed"] else "NOT PASSED") + "** (the target: everyone submits, no "
-             "answer is lost, no request fails, and 95% of answers are safe within 1 second)", "",
+             "answer is lost, no request fails, and 95% of answers are safe within 1 second)"
+             + (" Connections that broke when a copy was stopped are listed, but do not count."
+                if result["copies_stopped"] else ""), "",
              "| Request | Number | A second | Busiest second | Median, s | 95% within, s | 99% within, s | Failed |",
              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for kind, r in result["requests"].items():

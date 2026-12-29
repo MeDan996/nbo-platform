@@ -13,7 +13,8 @@ are made from them, and each process keeps them for a minute:
   results are released.**
 
 A correction by an author appears after at most a minute, or at once in the process that saved
-it.
+it. Which questions there are is known after at most 5 seconds in all processes, and a student
+always gets every question of their own order: see `wanted`.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ import gzip
 import json
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -33,33 +34,44 @@ from app.models.exam import Exam, ExamQuestion
 from app.services import markup
 
 KEEP_SECONDS = 60
+OUTLINE_SECONDS = 5
 MOST_KEPT = 60  # exams times languages times what is kept of them
 
-_kept: dict[tuple, tuple[float, object]] = {}
-_lock = threading.Lock()
+
+class _Shelf:
+    """Has a lock of its own, so that saving, which needs outlines, never waits for a paper."""
+
+    def __init__(self) -> None:
+        self.kept: dict[tuple, tuple[float, object]] = {}
+        self.lock = threading.Lock()
 
 
-def _keep(db: Session, exam: Exam, what: str, make: Callable[[], object]):
-    """What was made less than a minute ago, or made now."""
+_outlines, _papers = _Shelf(), _Shelf()
+
+
+def _keep(db: Session, exam: Exam, what: str, make: Callable[[], object], shelf=_papers, seconds=KEEP_SECONDS):
+    """What was made less than `seconds` ago, or made now."""
     if exam.mode is ExamMode.PRACTICE:  # one student's own set
         return make()
     key, now = (str(db.get_bind().url), exam.id, what), time.monotonic()
-    known = _kept.get(key)
-    if known and now - known[0] < KEEP_SECONDS:
+    known = shelf.kept.get(key)
+    if known and now - known[0] < seconds:
         return known[1]
     # One request prepares it; the others that came at the same moment wait and use it.
-    with _lock:
-        known = _kept.get(key)
-        if known is None or now - known[0] >= KEEP_SECONDS:
-            if len(_kept) >= MOST_KEPT:
-                del _kept[min(_kept, key=lambda k: _kept[k][0])]
-            known = _kept[key] = (time.monotonic(), make())
+    with shelf.lock:
+        kept = shelf.kept
+        known = kept.get(key)
+        if known is None or now - known[0] >= seconds:
+            if len(kept) >= MOST_KEPT:
+                del kept[min(kept, key=lambda k: kept[k][0])]
+            known = kept[key] = (time.monotonic(), make())
     return known[1]
 
 
 def forget() -> None:
-    """An author has changed something: read it again."""
-    _kept.clear()
+    """An author has changed something: read it again. The other processes notice by themselves."""
+    _outlines.kept.clear()
+    _papers.kept.clear()
 
 
 # --------------------------------------------------------------------------- #
@@ -75,8 +87,9 @@ class Entry:
     statements: tuple[tuple[int, bool], ...]  # (id, keeps its position)
 
 
-def outline(db: Session, exam: Exam) -> list[Entry]:
-    """The questions in the order of the author."""
+def outline(db: Session, exam: Exam, wanted: Iterable[int] = ()) -> list[Entry]:
+    """The questions in the order of the author. If one of `wanted` (exam question ids) is not
+    among those in memory, they are read again: it was added through another process."""
     def make() -> list[Entry]:
         statements: dict[int, list] = {}
         for sid, question_id, pinned in db.execute(
@@ -97,7 +110,10 @@ def outline(db: Session, exam: Exam) -> list[Entry]:
             )
         ]
 
-    return _keep(db, exam, "outline", make)
+    entries = _keep(db, exam, "outline", make, _outlines, OUTLINE_SECONDS)
+    if set(wanted) - {entry.eq for entry in entries}:
+        return make()
+    return entries
 
 
 def _questions(db: Session, exam: Exam):
@@ -140,13 +156,15 @@ def shown(db: Session, exam: Exam, locale: str) -> dict:
     return {"questions": questions}
 
 
-def questions(db: Session, exam: Exam, locale: str) -> bytes:
-    """`shown` as compressed JSON, ready to be sent."""
+def questions(db: Session, exam: Exam, locale: str, wanted: Iterable[int] = ()) -> bytes:
+    """`shown` as compressed JSON, ready to be sent. `wanted`: the questions of the student."""
     def make() -> bytes:
         plain = json.dumps(shown(db, exam, locale), ensure_ascii=False).encode()
         return gzip.compress(plain, mtime=0)
 
-    return _keep(db, exam, f"questions {locale}", make)
+    # The browser leaves out a question it gets no text for, without a word. So a paper that was
+    # prepared before a question was added must not be used after that.
+    return _keep(db, exam, f"questions {locale} {hash(tuple(outline(db, exam, wanted)))}", make)
 
 
 # --------------------------------------------------------------------------- #

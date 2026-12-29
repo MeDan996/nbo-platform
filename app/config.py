@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from dotenv import dotenv_values
 from pydantic import Field, model_validator
@@ -74,9 +75,20 @@ class Settings(BaseSettings):
     # How many requests for question bank imports run at the same time. 0 turns
     # the background work off.
     import_workers: int = 3
+    # Several copies of the site, see docs/SCALING.md.
+    # What this process does: `all` pages and background work (one service does everything),
+    # `web` only pages, `worker` only background work. With `web`, a `worker` has to run too.
+    role: Literal["all", "web", "worker"] = "all"
+    # How many copies show pages. Changes nothing; the site warns at the start if the database
+    # does not allow so many connections.
+    copies: int = Field(1, ge=1)
+    # false: the tables are brought up to date by `python -m app.release`, not by each copy.
+    migrate_on_start: bool = True
+    # true: the address of the database is that of a PgBouncer in transaction mode.
+    database_pooler: bool = False
     # Requests that are worked on at the same time by one process. Each may hold a database
-    # connection, so processes x (this + 8) has to stay below what Postgres allows (100).
-    request_slots: int = 30
+    # connection, see `connections`.
+    request_slots: int = Field(30, ge=1)
     # Marks finished exams in the background. 0 turns it off: then they are marked when
     # someone opens the result or an organiser closes the exam.
     marking_workers: int = 1
@@ -153,6 +165,13 @@ class Settings(BaseSettings):
     # Anti-cheat thresholds (all overridable per exam)
     ip_shared_account_threshold: int = 3  # new accounts per IP and day before a note is made
     min_seconds_per_question: float = 4.0  # faster than this looks automated
+
+    @property
+    def connections(self) -> int:
+        """The most database connections one process opens: one for each request the gate lets
+        in, and those of the threads in the background."""
+        work = max(8, self.import_workers + 5)
+        return {"all": self.request_slots + work, "web": self.request_slots + 2, "worker": work + 2}[self.role]
 
     @property
     def upload_dir(self) -> Path:

@@ -69,7 +69,7 @@ def panel(request: Request, exam_id: int, ctx: PageContext = Depends(get_context
         writing=control.still_writing(db, exam.id) if query.get("writing") else 0,
         phones=len(presence.phones()), most=control.MOST_MINUTES,
         alert_texts={k: translate(f"live.alert.{k}", ctx.locale, count="{count}", of="{of}", school="{school}")
-                     for k in ("errors", "slow", "silent", "school")},
+                     for k in ("errors", "slow", "silent", "school", "worker")},
     )
 
 

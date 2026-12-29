@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import UPLOAD_DIR, settings
-from app.db import Base, engine, get_db
+from app.db import SessionLocal, engine, get_db
 from app.gate import Gate
 from app.routers import admin, api, api_tokens, archive, archive_transfer, auth, creative, imports, issues, live, media, practice, public, sittings, survival, userstats
 from app.templating import templates
@@ -23,126 +23,34 @@ log = logging.getLogger("nbo")
 BASE_DIR = Path(__file__).resolve().parent
 
 
-def _bootstrap_admin() -> None:
-    email, password = settings.bootstrap_admin_email, settings.bootstrap_admin_password
-    if not (email and password):
-        return
-    from app.db import SessionLocal
-    from app.models.enums import Role
-    from app.models.user import User
-    from app.services.auth import hash_password
-
-    with SessionLocal() as db:
-        if db.query(User).filter(User.email == email).one_or_none() is not None:
-            return
-        db.add(
-            User(
-                email=email,
-                username=(settings.bootstrap_admin_username or email.split("@")[0])[:50],
-                first_name=settings.bootstrap_admin_first_name,
-                last_name=settings.bootstrap_admin_last_name,
-                full_name=f"{settings.bootstrap_admin_first_name} {settings.bootstrap_admin_last_name}".strip(),
-                password_hash=hash_password(password),
-                role=Role.ADMIN,
-            )
-        )
-        db.commit()
-        log.info("Bootstrapped admin %s", email)
-
-
-def _seed_topics() -> None:
-    from app.db import SessionLocal
-    from app.services.topics import ensure_topics
-
-    with SessionLocal() as db:
-        ensure_topics(db)
-        db.commit()
-
-
-def _seed_olympiads() -> None:
-    from app.archive.olympiads import ensure_olympiads
-    from app.db import SessionLocal
-
-    with SessionLocal() as db:
-        ensure_olympiads(db)
-        db.commit()
-
-
-def _assign_section_groups() -> None:
-    from app.archive.sections import assign_section_groups
-    from app.db import SessionLocal
-
-    try:
-        with SessionLocal() as db:
-            changed = assign_section_groups(db)
-            db.commit()
-    except Exception:
-        # Filing archive questions is a convenience; never stop the site starting.
-        # (A local SQLite file created before the column existed is the usual cause.)
-        log.exception("Could not assign archive section groups")
-        return
-    if changed:
-        log.info("Assigned a section group to %d archive questions", changed)
-
-
-def _stamp_resolved_issues() -> None:
-    from app.db import SessionLocal
-    from app.services.issues import stamp_resolved
-
-    try:
-        with SessionLocal() as db:
-            stamp_resolved(db)
-            db.commit()
-    except Exception:
-        # A missing date is no reason to stop the site starting.
-        log.exception("Could not date resolved issues")
-
-
-def _run_migrations() -> None:
-    """Apply pending Alembic migrations (idempotent)."""
-    from alembic import command
-    from alembic.config import Config
-
-    cfg = Config(str(BASE_DIR.parent / "alembic.ini"))
-    cfg.set_main_option("script_location", str(BASE_DIR.parent / "alembic"))
-    cfg.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
-    command.upgrade(cfg, "head")
-
-
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    from app.db import _is_sqlite
+    from app import release
+    from app.services import background
 
-    if _is_sqlite:
-        # Local dev: create_all is a fast fallback when there is no migration step.
-        Base.metadata.create_all(bind=engine)
+    if settings.migrate_on_start or settings.database_url.startswith("sqlite"):
+        release.prepare()
     else:
-        _run_migrations()
-    _stamp_resolved_issues()
-    _seed_topics()
-    _seed_olympiads()
-    _assign_section_groups()
-    _bootstrap_admin()
-    from app.db import SessionLocal
-    from app.services import closing, exam_metrics, marking, presence
-    from app.services.imports import worker
-
-    worker.start(SessionLocal)
-    if settings.marking_workers:
-        marking.start(SessionLocal)
-    if settings.closing_workers:
-        closing.start(SessionLocal)
-    if settings.metrics_workers:
-        exam_metrics.start(SessionLocal)
-    if settings.presence_workers:
-        presence.start(SessionLocal)
-    log.info("NBO platform ready (db=%s)", engine.url)
+        release.check_tables()
+    release.check_connections()
+    background.start(SessionLocal)
+    log.info("NBO platform ready (role=%s, db=%s)", settings.role, engine.url)
     yield
-    worker.stop()
-    marking.stop()
-    closing.stop()
-    exam_metrics.stop()
-    presence.stop()
+    # The server has stopped taking requests and has finished those it had.
+    background.stop(SessionLocal)
+
+
+class OnlyHealth:
+    """The background service shows no pages. It only tells the host that it is alive."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and scope["path"] != "/healthz":
+            await PlainTextResponse("This service shows no pages.", status_code=404)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 def create_app() -> FastAPI:
@@ -156,6 +64,8 @@ def create_app() -> FastAPI:
     )
 
     app.add_middleware(Gate, slots=settings.request_slots)
+    if settings.role == "worker":
+        app.add_middleware(OnlyHealth)
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     app.include_router(media.router)

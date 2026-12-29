@@ -37,6 +37,10 @@ _stop = threading.Event()
 _wake = threading.Event()
 
 
+class Stopped(BaseException):
+    """The process is told to stop. Not an Exception: nothing on the way may swallow it."""
+
+
 # --------------------------------------------------------------------------- #
 # Closing by hand
 # --------------------------------------------------------------------------- #
@@ -68,6 +72,8 @@ def run(db: Session, job: ExamClosing) -> None:
 
     def step(name: str) -> None:
         db.commit()
+        if _stop.is_set():
+            raise Stopped
         db.execute(
             update(ExamClosing).where(ExamClosing.id == job_id)
             .values(step=name, lease_until=utcnow() + LEASE)
@@ -82,6 +88,14 @@ def run(db: Session, job: ExamClosing) -> None:
         )
         job.report = vars(report)
         job.finished_at, job.error = utcnow(), None
+        db.commit()
+    except Stopped:
+        # Every step can be repeated: the next process begins again, now and not when the lease ends.
+        db.rollback()
+        db.execute(
+            update(ExamClosing).where(ExamClosing.id == job_id)
+            .values(lease_until=None, tries=ExamClosing.tries - 1)
+        )
         db.commit()
     except Exception:
         db.rollback()

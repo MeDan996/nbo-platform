@@ -74,14 +74,24 @@ class UtcDateTime(TypeDecorator):
 
 _is_sqlite = settings.database_url.startswith("sqlite")
 
+
+def postgres_args() -> dict:
+    args: dict = {"connect_timeout": 5}
+    if settings.database_pooler:
+        # In transaction mode the next statement can go to another connection, which does not know
+        # what was prepared on this one.
+        args["prepare_threshold"] = None
+    return args
+
+
 _engine_kwargs: dict = dict(pool_pre_ping=True, future=True)
 if _is_sqlite:
     _engine_kwargs["connect_args"] = {"check_same_thread": False}
 else:
     # One for each request the gate lets in (app/gate.py), and a few for background work.
-    _engine_kwargs["pool_size"] = 10
-    _engine_kwargs["connect_args"] = {"connect_timeout": 5}
-    _engine_kwargs["max_overflow"] = max(0, settings.request_slots + 8 - 10)
+    _engine_kwargs["pool_size"] = min(10, settings.connections)
+    _engine_kwargs["max_overflow"] = settings.connections - _engine_kwargs["pool_size"]
+    _engine_kwargs["connect_args"] = postgres_args()
 
 engine = create_engine(settings.database_url, **_engine_kwargs)
 

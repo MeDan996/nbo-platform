@@ -7,13 +7,13 @@ import multiprocessing
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 
 from loadtest import LABEL
+from loadtest.copies import Site
 from loadtest.crowd import Plan, run_crowd
 
 
@@ -44,43 +44,15 @@ def start_copy(database: str, port: int, workers: int, speed_minutes: int, imita
         raise SystemExit(f"Refused: the name of the database must contain '{LABEL}'.")
     env = {**os.environ, "NBO_DATABASE_URL": database, "NBO_ENV_LABEL": LABEL, "NBO_IMPORT_WORKERS": "0",
            "NBO_DEBUG": "false", "NBO_BOOTSTRAP_ADMIN_EMAIL": "", "NBO_BOOTSTRAP_ADMIN_PASSWORD": ""}
-    url = f"http://127.0.0.1:{port}"
-    # One process makes the tables. Several would all try to, at the same moment (issue 67).
-    server = _serve(env, port, 1)
+    site = Site(env, port, workers, args.copies)
     seeding = subprocess.run(
         [sys.executable, "-m", "loadtest", "--seed-only", "--students", str(imitated), "--speed", "1",
          "--questions", str(args.questions), "--real-minutes", str(speed_minutes),
          "--finished", str(args.finished)], env=env)
-    if seeding.returncode or workers > 1:
-        _stop(server)
     if seeding.returncode:
+        site.stop()
         raise SystemExit(seeding.returncode)
-    return (server if workers == 1 else _serve(env, port, workers)), url
-
-
-def _serve(env: dict, port: int, workers: int):
-    server = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port), "--log-level", "warning",
-         "--workers", str(workers), "--no-access-log"], env=env)
-    for _ in range(120):
-        time.sleep(0.5)
-        if server.poll() is not None:
-            break
-        try:
-            if httpx.get(f"http://127.0.0.1:{port}/healthz", timeout=5).status_code == 200:
-                return server
-        except httpx.HTTPError:
-            continue
-    _stop(server)
-    raise SystemExit("The copy of the site did not start.")
-
-
-def _stop(server) -> None:
-    server.terminate()
-    try:
-        server.wait(15)
-    except subprocess.TimeoutExpired:
-        server.kill()  # too busy to stop politely
+    return site, f"http://127.0.0.1:{port}"
 
 
 def main() -> None:
@@ -96,6 +68,10 @@ def main() -> None:
     p.add_argument("--processes", type=int, default=2, help="processes that imitate students")
     p.add_argument("--database", help="empty Postgres database: starts a copy of the site here")
     p.add_argument("--workers", type=int, default=1, help="processes of that copy")
+    p.add_argument("--copies", type=int, default=1,
+                   help="copies of the site behind a balancer, with a background service of their own")
+    p.add_argument("--stop-copies", action="store_true",
+                   help="in the middle, tell one copy to stop and kill another; both start again")
     p.add_argument("--port", type=int, default=8199)
     p.add_argument("--url", help="a load test site that is already running and seeded")
     p.add_argument("--save", help="write the report to this file, and the numbers beside it as .json")
@@ -114,6 +90,10 @@ def main() -> None:
 
         seed(imitated, args.questions, real_minutes, args.finished)
         return
+    if args.copies > 1 and args.workers > 1:
+        p.error("give either --copies or --workers")
+    if args.stop_copies and not (args.database and args.copies > 2):
+        p.error("--stop-copies needs --database and at least 3 --copies")
     if bool(args.database) == bool(args.url):
         p.error("give either --database or --url")
 
@@ -128,17 +108,23 @@ def main() -> None:
         check_target(url)
         took = (args.sign_in_minutes + args.rush_minutes + args.exam_minutes) / args.speed
         print(f"{imitated} imitated students, about {took:.1f} minutes...", flush=True)
+        if args.stop_copies:
+            server.make_trouble(took * 60)
         parts, imitated = drive(url, args.students, plan, args.processes)
     finally:
         if server is not None:
-            _stop(server)
+            server.stop()
 
-    result = summarise(parts, args.students, imitated)
+    result = summarise(parts, args.students, imitated, broken_is_fine=args.stop_copies)
     about = (f"{args.exam_minutes:g}-minute exam of {args.questions} questions, imitated {args.speed:g} times faster "
              f"by {imitated:,} students; all start within {args.rush_minutes:g} minutes; {args.offline:.0%} lose their "
              f"connection for a while; {args.finished:,} sittings already finished.")
     if args.database:
-        about += f" The site: {args.workers} process(es) on the machine of the test ({os.cpu_count()} cores)."
+        what = f"{args.workers} process(es)" if args.copies == 1 else (
+            f"{args.copies} copies behind a balancer and a background service")
+        about += f" The site: {what} on the machine of the test ({os.cpu_count()} cores)."
+        if args.stop_copies:
+            about += " During the round: " + "; ".join(server.told or ["no copy was stopped"]) + ". Both were started again."
     if args.note:
         about += " " + args.note
     text = as_text(result, about)

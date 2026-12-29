@@ -94,7 +94,8 @@ def mark_exam(db: Session, exam: Exam, step=lambda name: None) -> int:
 
 
 def wake() -> None:
-    """A sitting has just been finished: do not wait for the next look."""
+    """A sitting has just been finished: do not wait for the next look. This reaches only the
+    thread of this process; one in another process looks every few seconds anyway."""
     _wake.set()
 
 

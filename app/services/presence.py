@@ -1,8 +1,12 @@
 """Who is there, how the site is doing, and when an organiser should be told.
 
 Hundreds of requests a second only leave a note in memory here (`seen`, `count`). A thread
-writes the notes of its process to the database every 15 seconds, all at once, and then looks
-for trouble. An alert is written with a unique key, so of several processes one raises it.
+writes the notes of its process to the database every 15 seconds, all at once.
+
+Looking for trouble is the work of the background service (or of the one process that does
+everything). It leaves a sign of life each minute. The copies that only show pages look for that
+sign: without it exams are not marked or closed, so they raise the alarm themselves. An alert is
+written with a unique key, so of several processes one raises it.
 
 Alerts go to phones through a Telegram bot, if NBO_ALERT_TELEGRAM_TOKEN and
 NBO_ALERT_TELEGRAM_CHATS are set. A message holds counts and names of schools, never of students.
@@ -31,6 +35,7 @@ log = logging.getLogger("nbo")
 
 FLUSH_SECONDS = 15.0
 KEEP = timedelta(days=30)
+WORKER_SILENT = timedelta(minutes=4)  # a restart must not raise an alarm
 PERIOD = 900  # a problem that goes on is told again after this many seconds
 WORKER = secrets.token_hex(6)
 
@@ -96,6 +101,22 @@ def flush(db: Session) -> None:
     db.commit()
 
 
+def beat(db: Session) -> None:
+    """The background work is being done. Commits."""
+    insert = (postgresql if db.get_bind().dialect.name == "postgresql" else sqlite).insert(SiteMinute)
+    db.execute(insert.values(
+        minute=utcnow().replace(second=0, microsecond=0), worker=WORKER, kind="worker",
+        requests=0, errors=0, refused=0, slow=0, seconds=0.0,
+    ).on_conflict_do_nothing())
+    db.commit()
+
+
+def worker_missing(db: Session) -> bool:
+    """Nobody does the background work."""
+    return db.scalar(select(SiteMinute.id).where(
+        SiteMinute.kind == "worker", SiteMinute.minute > utcnow() - WORKER_SILENT).limit(1)) is None
+
+
 def clean(db: Session) -> None:
     old = utcnow() - KEEP
     db.execute(delete(SiteMinute).where(SiteMinute.minute < old))
@@ -124,8 +145,8 @@ def trouble(site: dict, schools: list[dict]) -> list[tuple[str, dict]]:
     return found
 
 
-def look(db: Session) -> list[ExamAlert]:
-    """Raise what is new for the exams that people are writing now. Commits."""
+def look(db: Session, more: list[tuple[str, dict]] = ()) -> list[ExamAlert]:
+    """Raise what is new for the exams that people are writing now, and `more`. Commits."""
     from app.services import control  # it is not needed for the notes above
 
     now = utcnow()
@@ -141,7 +162,7 @@ def look(db: Session) -> list[ExamAlert]:
         exam = db.get(Exam, exam_id)
         if exam is None or exam.mode == "practice":
             continue
-        for kind, details in trouble(site, control.schools(db, exam_id, now)):
+        for kind, details in [*trouble(site, control.schools(db, exam_id, now)), *more]:
             new = db.scalar(
                 dialect.insert(ExamAlert)
                 .values(exam_id=exam_id, kind=kind, period=int(now.timestamp()) // PERIOD, details=details)
@@ -195,17 +216,30 @@ def send(text: str) -> str | None:
 # --------------------------------------------------------------------------- #
 # The thread
 # --------------------------------------------------------------------------- #
+def tick(db: Session, works: bool, up: float = 1e9) -> None:
+    """What follows the notes. `works`: this process does the background work. `up`: for how many
+    seconds it has been running; everything that starts together gets time to start."""
+    if works:
+        beat(db)
+        look(db)
+    elif up > WORKER_SILENT.total_seconds() and worker_missing(db):
+        log.warning("no background service: exams are not marked or closed (NBO_ROLE, docs/SCALING.md)")
+        look(db, [("worker", {})])
+
+
 def start(session_factory) -> threading.Thread:
     _stop.clear()
 
+    works = settings.role != "web"
+
     def loop() -> None:
-        cleaned = 0.0
+        cleaned, began = 0.0, time.monotonic()
         while not _stop.wait(FLUSH_SECONDS):
             try:
                 with session_factory() as db:
                     flush(db)
-                    look(db)
-                    if time.monotonic() - cleaned > 86400 or not cleaned:
+                    tick(db, works, time.monotonic() - began)
+                    if works and (time.monotonic() - cleaned > 86400 or not cleaned):
                         clean(db)
                         cleaned = time.monotonic()
             except Exception:
